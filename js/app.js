@@ -15,4 +15,5 @@ if('serviceWorker'in navigator&&location.protocol!=='file:')window.addEventListe
     setTimeout(function(){if(typeof toast==='function')toast('Configuration Supabase importée depuis le QR code')},800);
   }catch(e){console.warn('Configuration QR invalide',e)}
 })();
+const effectDateInput=document.getElementById('effectiveDate');if(effectDateInput){const today=new Date();effectDateInput.value=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`}
 if(settings.url&&settings.key&&settings.code&&window.supabase){try{client=window.supabase.createClient(settings.url,settings.key);repository=makeRepository(client,settings.code)}catch(e){showConnection('Configuration Supabase invalide.','error')}}load();
