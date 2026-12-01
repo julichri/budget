@@ -1,5 +1,60 @@
 'use strict';
+function expenseMonthWindow(month){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||''))throw new Error('Mois invalide');const [year,monthNumber]=month.split('-').map(Number);return [-1,0,1].map(offset=>{const date=new Date(year,monthNumber-1+offset,1);return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`})}
 document.getElementById('prev').onclick=()=>moveMonth(-1);document.getElementById('next').onclick=()=>moveMonth(1);function moveMonth(delta){let [y,m]=monthKey.split('-').map(Number);let d=new Date(y,m-1+delta,1);monthKey=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;load()}document.getElementById('fab').onclick=()=>tab==='income'?incomeModal():expenseModal();
+async function moveExpenseToMonth(expense,sourceMonth,targetMonth,origin,modalRoot){
+ if(testMode){
+  const source=structuredClone(testMonthData.get(sourceMonth)||fresh()),target=structuredClone(testMonthData.get(targetMonth)||fresh());
+  const sourceExpense=source.expenses.find(x=>String(x.id)===String(expense.id));
+  if(!sourceExpense){toast('Dépense introuvable dans le mois source');return false}
+  if(target.expenses.some(x=>String(x.id)===String(expense.id))){toast('Une dépense portant le même identifiant existe déjà dans le mois cible');return false}
+  const moved=shiftExpenseMonthFields(sourceExpense,sourceMonth,targetMonth);source.expenses=source.expenses.filter(x=>String(x.id)!==String(expense.id));target.expenses.unshift(moved);
+  testMonthData.set(sourceMonth,cleanMonthState(source));testMonthData.set(targetMonth,cleanMonthState(target));
+  if(monthKey===sourceMonth)data=source;
+  modalRoot.innerHTML='';render();if(origin)openChartLedger(origin.person,origin.chart,true);toast(`Dépense déplacée vers ${monthName(targetMonth)}`);return true;
+ }
+ if(!repository){toast('Connectez-vous à Supabase avant de déplacer cette dépense');return false}
+ if(monthKey!==sourceMonth){toast('Le mois affiché a changé; rechargez puis réessayez');return false}
+ const source=cleanMonthState(data),sourceExpense=source.expenses.find(x=>String(x.id)===String(expense.id));
+ if(!sourceExpense){toast('Dépense introuvable dans le mois source');return false}
+ let target,originalTarget;
+ try{
+  target=cleanMonthState(await repository.loadState(targetMonth));originalTarget=cleanMonthState(target);
+  if(target.expenses.some(x=>String(x.id)===String(expense.id))){toast('Une dépense portant le même identifiant existe déjà dans le mois cible');return false}
+  target.expenses.unshift(shiftExpenseMonthFields(sourceExpense,sourceMonth,targetMonth));
+  source.expenses=source.expenses.filter(x=>String(x.id)!==String(expense.id));
+  await repository.saveState(target,targetMonth);
+  await repository.saveState(source,sourceMonth);
+  if(monthKey===sourceMonth)data=source;
+  modalRoot.innerHTML='';render();if(origin)openChartLedger(origin.person,origin.chart,true);toast(`Dépense déplacée vers ${monthName(targetMonth)}`);return true
+ }catch(err){
+  if(originalTarget)try{await repository.saveState(originalTarget,targetMonth)}catch(rollbackError){console.error('Échec du rollback du mois cible',rollbackError)}
+  console.error(err);toast('Déplacement incomplet : vérifiez la connexion puis les deux mois');return false
+ }
+}
+async function saveNewExpenseToMonth(expense,sourceMonth,targetMonth,modalRoot,origin){
+ if(targetMonth===sourceMonth){data.expenses.unshift(expense);save();finishModal(modalRoot,origin);return true}
+ try{
+  let target;
+  if(testMode){target=structuredClone(testMonthData.get(targetMonth)||fresh())}
+  else{if(!repository){toast('Connectez-vous à Supabase pour enregistrer dans un autre mois');return false}target=cleanMonthState(await repository.loadState(targetMonth))}
+  target.expenses.unshift(expense);
+  if(testMode)testMonthData.set(targetMonth,cleanMonthState(target));else await repository.saveState(cleanMonthState(target),targetMonth);
+  monthKey=targetMonth;await load();finishModal(modalRoot,origin);toast(`Dépense enregistrée dans ${monthName(targetMonth)}`);return true
+ }catch(err){console.error(err);toast('Enregistrement impossible dans le mois choisi : vérifiez la connexion');return false}
+}
+function shiftExpenseMonthFields(expense,sourceMonth,targetMonth){
+ const copy=structuredClone(expense),days=new Date(...targetMonth.split('-').map(Number),0).getDate();
+ for(const field of ['paidMonths','paidDates','dayOverrides','paidDatesJulien','paidDatesCarla','dayOverridesJulien','dayOverridesCarla','reimbursedMonths','paymentUndoMonths']){
+  const map=copy[field];if(!map||typeof map!=='object'||Array.isArray(map)||!Object.prototype.hasOwnProperty.call(map,sourceMonth))continue;
+  map[targetMonth]=map[sourceMonth];delete map[sourceMonth];
+  if((field==='paidDates'||field==='paidDatesJulien'||field==='paidDatesCarla')&&typeof map[targetMonth]==='string'){
+   const day=Number(map[targetMonth].slice(8,10));if(/^\d{4}-\d{2}-\d{2}$/.test(map[targetMonth]))map[targetMonth]=`${targetMonth}-${String(Math.min(day,days)).padStart(2,'0')}`
+  }
+ }
+ if(copy.paidDate?.startsWith(sourceMonth+'-')){const day=Number(copy.paidDate.slice(8,10));copy.paidDate=`${targetMonth}-${String(Math.min(day,days)).padStart(2,'0')}`}
+ if(copy.payments&&Array.isArray(copy.payments[sourceMonth])){copy.payments[targetMonth]=copy.payments[sourceMonth].map(p=>{const moved={...p};if(typeof moved.date==='string'&&moved.date.startsWith(sourceMonth+'-')){const day=Number(moved.date.slice(8,10));moved.date=`${targetMonth}-${String(Math.min(day,days)).padStart(2,'0')}`}return moved});delete copy.payments[sourceMonth]}
+ return copy
+}
 function recurrenceOccurs(item,targetMonth,sourceMonth=''){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(targetMonth||''))return false;
  const [ty,tm]=targetMonth.split('-').map(Number);
