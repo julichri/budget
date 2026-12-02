@@ -10,7 +10,7 @@
 .expense-day-input:disabled{opacity:.45;cursor:not-allowed;border-color:#4a5550;background:#18201d;color:#84918a;box-shadow:none}
 
 /* Bandeau de détail : trois montants comparables et lisibles sur mobile. */
-.suivi-detail-total{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+.suivi-detail-total{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .suivi-detail-total>span{display:grid;gap:5px;min-width:0;font-size:10px;line-height:1.35}
 .suivi-detail-total>span strong{font-size:16px;font-variant-numeric:tabular-nums}
 @media(max-width:420px){.suivi-detail-total{gap:8px;padding:11px 9px}.suivi-detail-total>span{font-size:9px}.suivi-detail-total>span strong{font-size:13px}}
@@ -44,3 +44,9 @@
 .suivi-bar-legend i{display:block;width:8px;height:8px;border-radius:50%}
 .suivi-bar-legend i.julien{background:#38bdf8}.suivi-bar-legend i.debt{background:#facc15}.suivi-bar-legend i.carla{background:#f472b6}
 @media(max-width:420px){.suivi-card-title{flex-wrap:wrap}.suivi-bar-legend{justify-content:flex-start}}
+
+.suivi-detail-line.is-debt{border-color:#facc1566;background:#facc1510}.suivi-debt-badge{display:inline-block;padding:2px 6px;border:1px solid #facc1566;border-radius:999px;background:#facc151a;color:#facc15;font-style:normal;font-weight:750;white-space:nowrap}
+
+.suivi-detail-line.is-reimbursed{border-color:#f472b666;background:#f472b610}.suivi-reimbursed-badge{display:inline-block;padding:2px 6px;border:1px solid #f472b666;border-radius:999px;background:#f472b61a;color:#f472b6;font-style:normal;font-weight:750;white-space:nowrap}
+
+.suivi-detail-line[hidden]{display:none!important}.suivi-detail-filters{margin:0 0 10px}.suivi-detail-filters .person-segment{min-height:38px}.suivi-detail-filters .person-segment.selected.all{background:linear-gradient(105deg,#38bdf8,#73d8b2);color:#10202a;box-shadow:0 2px 10px #38bdf833}.suivi-detail-filters .person-segment.selected.paid{background:#193c2a;color:#8fe1a7;box-shadow:0 2px 10px #22c55e33}.suivi-detail-filters .person-segment.selected.unpaid{background:#45251f;color:#ffb27f;box-shadow:0 2px 10px #f9731633}

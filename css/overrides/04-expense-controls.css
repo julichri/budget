@@ -34,3 +34,5 @@
 .tracking-mobile .tracking-pair-card .tracking-split>span{flex:1 1 70px;min-width:0;white-space:normal;overflow-wrap:anywhere}
 .tracking-mobile .tracking-pair-card .tracking-split>span:last-child{text-align:right}
 @media(max-width:420px){.tracking-mobile .tracking-pair-card .tracking-split{font-size:clamp(8px,2.35vw,10px)}}
+
+.expense-day-input:read-only,.expense-day-readonly:disabled{background:#202a26!important;border-color:#3c4842!important;color:#87938d!important;opacity:1;cursor:not-allowed}

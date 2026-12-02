@@ -21,22 +21,25 @@ function reimbursementSources(k=monthKey){
  for(const e of (data.expenses||[]))if(e.debtRepayment&&e.reimbursedMonths?.[k]!==false)sources.push({id:e.id,date:e.reimbursementDate||e.day?e.reimbursementDate||`${k}-${String(e.day).padStart(2,'0')}`:'',amount:Math.abs(Number(e.amount)||0),from:e.reimbursementFrom==='C'?'C':'J',to:e.reimbursementFrom==='C'?'J':'C',sourceType:'expense'});
  return sources;
 }
+function paidPartnerDebtCents(e,k,paidAmount,payer){const totalCents=Math.max(0,Math.round((Number(e.amount)||0)*100)),paidCents=Math.min(totalCents,Math.max(0,Math.round((Number(paidAmount)||0)*100)));if(!paidCents||!totalCents)return 0;const partnerOwner=payer==='J'?'Carla':'Julien';if(e.owner===partnerOwner)return paidCents;if(e.owner==='Commun'&&e.settlementMode==='avance'){const sh=shares(e,k),julienCents=Math.max(0,Math.min(totalCents,Math.round((Number(sh[0])||0)*100))),partnerCents=payer==='J'?totalCents-julienCents:julienCents;return Math.round(paidCents*partnerCents/totalCents)}return 0}
 function settlement(k=monthKey){
  let netCents=0,details=[];
  for(const e of (data.expenses||[]).filter(x=>!isHousingAdjustment(x)&&!isParts(x)&&!x.debtRepayment&&!x.accountOperation&&!x.autoAccountOperation)){
-  const amount=Math.round((Number(e.amount)||0)*100);if(!amount)continue;
-  const payer=e.payer==='C'?'C':e.payer==='J'?'J':null;
-  if(payer){const partnerOwner=payer==='J'?'Carla':'Julien';let cents=0;
-   if(e.owner===partnerOwner)cents=Math.abs(amount);
-   else if(e.owner==='Commun'&&e.settlementMode==='avance'){const sh=shares(e,k),partnerShare=payer==='J'?sh[1]:sh[0];cents=Math.round(Math.abs(partnerShare)*100)}
-   if(cents){netCents+=payer==='J'?cents:-cents;details.push({id:e.id,name:e.name||'Dépense',category:String(e.category||'').trim(),from:payer==='J'?'C':'J',to:payer,payer,shareJulien:shares(e,k)[0],shareCarla:shares(e,k)[1],gross:Math.abs(Number(e.amount)||0),amount:(payer==='J'?1:-1)*cents/100})}
+  const amountCents=Math.round((Number(e.amount)||0)*100);if(!amountCents)continue;
+  const entries=paidEntries(e,k);if(!entries.length)continue;
+  const payerDefault=e.payer==='C'?'C':e.payer==='J'?'J':null;let remainingCents=amountCents;
+  for(const entry of entries){
+   const payer=entry.payer==='C'?'C':entry.payer==='J'?'J':payerDefault;
+   if(!payer)continue;
+   const paidCents=Math.min(remainingCents,Math.max(0,Math.round((Number(entry.amount)||0)*100)));if(!paidCents)continue;remainingCents-=paidCents;
+   const cents=paidPartnerDebtCents(e,k,paidCents/100,payer);
+   if(cents){netCents+=payer==='J'?cents:-cents;details.push({id:e.id,name:e.name||'Dépense',category:String(e.category||'').trim(),from:payer==='J'?'C':'J',to:payer,payer,shareJulien:shares(e,k)[0],shareCarla:shares(e,k)[1],gross:paidCents/100,amount:(payer==='J'?1:-1)*cents/100,paidAmount:paidCents/100})}
   }
  }
  const housingOwed=Math.round((Number(housingSplit(k).owed)||0)*100);if(housingOwed){netCents+=housingOwed;details.push({name:'Ajustement frais logement',category:'Logement',from:housingOwed>0?'C':'J',to:housingOwed>0?'J':'C',payer:'Ajustement logement',shareJulien:0,shareCarla:0,gross:Math.abs(housingOwed)/100,amount:housingOwed/100,housingAdjustment:true})}
  const payments=reimbursementSources(k);
  for(const r of payments){let cents=Math.round(Math.abs(Number(r.amount)||0)*100),signedCents=(r.from==='C'?-cents:cents);netCents+=signedCents;details.push({id:r.id,name:`Remboursement · ${r.from==='C'?'Carla':'Julien'} → ${r.to==='C'?'Carla':'Julien'}`,category:'Remboursement',from:r.from,to:r.to,payer:r.from==='C'?'C':'J',shareJulien:0,shareCarla:0,gross:cents/100,amount:signedCents/100,reimbursement:true,date:r.date||''})}
- const reimbursements=[...payments];
- return {paid:{J:0,C:0},due:{J:0,C:0},reimbursements,net:Math.round(netCents)/100,details}
+ return {paid:{J:0,C:0},due:{J:0,C:0},reimbursements:[...payments],net:Math.round(netCents)/100,details}
 }
 function accountOperationsForMonth(k=monthKey){
  const calc=settlement(k),out=[];
@@ -55,7 +58,7 @@ function accountOperationsForMonth(k=monthKey){
 }
 function settlementSourceLines(k=monthKey,factor=1){
  const details=settlement(k).details||[];
- return details.map((d,index)=>{
+ return details.filter(d=>!d.housingAdjustment).map((d,index)=>{
   const expense=d.id===undefined?null:(data.expenses||[]).find(e=>String(e.id)===String(d.id));
   const sh=expense?shares(expense,k):[Number(d.shareJulien)||0,Number(d.shareCarla)||0];
   const payer=d.payer==='J'||d.payer==='C'?payerName(d.payer):String(d.payer||'Ajustement');

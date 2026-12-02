@@ -66,8 +66,8 @@ function drillModal(scope,person,key){
    }
    target=lines.reduce((n,x)=>n+Math.round((Number(x.retained)||0)*100),0)/100;
   }else if(key==='debt'){
-   const net=settlement(monthKey).net;title='Dette partenaire · détail des sources';
-   // Sources réellement calculées par settlement(): avances, ajustement logement et remboursements.
+   const net=suiviPartnerDebtBreakdown(monthKey).net||0;title='Dette partenaire · détail des sources';
+   // Les frais de logement sont ventilés dans le détail logement du débiteur, jamais dans les sources de dette jaune.
    lines=settlementSourceLines(monthKey,net<0?-1:1);
    target=Math.abs(net);
   } else if(key==='monthExpenses'){
@@ -252,36 +252,56 @@ function suiviLines(groupId,person=suiviPersonFilter){
 function suiviPlannedTotal(groupId,person=suiviPersonFilter){
  const group=SUIVI_BUDGET_GROUPS.find(item=>item.id===groupId);let cents=0;
  for(const expense of expenseItemsForMonth(monthKey)){if(suiviCategoryGroup(expense)!==group?.type||expense.debtRepayment||expense.autoHousingAdjustment||expense.autoAccountOperation||expense.accountOperation)continue;const amount=Math.max(0,Number(expense.amount)||0);if(!amount)continue;const split=shares(expense,monthKey),shareTotal=Math.max(0,split[0])+Math.max(0,split[1]);let value=amount;if(person==='J'||person==='C'){if(isParts(expense))value=Math.max(0,Number(split[person==='J'?0:1])||0);else value=shareTotal>0?amount*(split[person==='J'?0:1]/shareTotal):0;}cents+=Math.round(value*100)}
+ // Le coût est rattaché au groupe Logement/Essentiels, sans dette d’avance; les ajustements signés s’annulent au total foyer.
+ if(group?.type==='ESS'&&person!=='Tout'){const housing=Math.round((Number(housingSplit(monthKey).owed)||0)*100);cents+=person==='C'?housing:-housing;}
  return cents/100;
 }
 function suiviSum(lines){return Math.round(lines.reduce((sum,row)=>sum+row.amount,0)*100)/100}
-function suiviPartnerDebtByGroup(k=monthKey){
- const result=Object.fromEntries(SUIVI_BUDGET_GROUPS.map(group=>[group.id,0])),debt=settlement(k),netCents=Math.round(Math.abs(Number(debt.net)||0)*100);
- if(!netCents)return result;
- const direction=debt.net>0?1:-1,sourceCents=Object.fromEntries(SUIVI_BUDGET_GROUPS.map(group=>[group.id,0]));
- for(const detail of debt.details||[]){
+function suiviPartnerDebtBreakdown(k=monthKey){
+ const groups=SUIVI_BUDGET_GROUPS,byGroup=Object.fromEntries(groups.map(g=>[g.id,0])),reimbursedByGroup=Object.fromEntries(groups.map(g=>[g.id,0])),rows=[],debt=settlement(k);
+ // L’ajustement logement reste dans le règlement global, mais n’est pas une avance partenaire ni une source du segment jaune.
+ const partnerDetails=(debt.details||[]).filter(detail=>!detail.housingAdjustment),housingCents=(debt.details||[]).filter(detail=>detail.housingAdjustment).reduce((sum,detail)=>sum+Math.round((Number(detail.amount)||0)*100),0),partnerNetCents=Math.round((Number(debt.net)||0)*100)-housingCents,direction=partnerNetCents>0?1:partnerNetCents<0?-1:0;
+ if(!direction)return {byGroup,reimbursedByGroup,rows,creditor:'',debtor:'',reimbursed:0,net:0};
+ const sourceRows=[];
+ for(const detail of partnerDetails){
   if(detail.reimbursement)continue;
   const cents=Math.round((Number(detail.amount)||0)*direction*100);if(cents<=0)continue;
-  const expense=detail.id===undefined?null:(data.expenses||[]).find(item=>String(item.id)===String(detail.id));
-  const classification=expense||{category:detail.category||''},group=SUIVI_BUDGET_GROUPS.find(item=>item.type===suiviCategoryGroup(classification));
-  if(group)sourceCents[group.id]+=cents;
+  const expense=detail.id===undefined?null:(data.expenses||[]).find(item=>String(item.id)===String(detail.id)),group=groups.find(item=>item.type===suiviCategoryGroup(expense||{category:detail.category||''}));
+  if(group)sourceRows.push({detail,expense,group,cents});
  }
- const sourceTotal=Object.values(sourceCents).reduce((sum,value)=>sum+value,0);if(!sourceTotal)return result;
- const shares=SUIVI_BUDGET_GROUPS.map(group=>{const exact=sourceCents[group.id]*netCents/sourceTotal,cents=Math.floor(exact);return {id:group.id,cents,remainder:exact-cents}});
- let remainder=netCents-shares.reduce((sum,item)=>sum+item.cents,0);
- shares.sort((a,b)=>b.remainder-a.remainder||SUIVI_BUDGET_GROUPS.findIndex(group=>group.id===a.id)-SUIVI_BUDGET_GROUPS.findIndex(group=>group.id===b.id));
- for(let i=0;i<remainder;i++)shares[i%shares.length].cents++;
- for(const item of shares)result[item.id]=item.cents/100;
- return result;
+ const grossCents=sourceRows.reduce((n,row)=>n+row.cents,0);if(!grossCents)return {byGroup,reimbursedByGroup,rows,creditor:direction>0?'J':'C',debtor:direction>0?'C':'J',reimbursed:0};
+ const outstandingCents=Math.abs(partnerNetCents),repaidCents=Math.max(0,grossCents-outstandingCents),allocate=(items,target,key)=>{
+  const sums=Object.fromEntries(groups.map(g=>[g.id,0]));if(!target)return sums;
+  const weights=Object.fromEntries(groups.map(g=>[g.id,items.filter(x=>x.group.id===g.id).reduce((n,x)=>n+x.cents,0)]));
+  const alloc=groups.map((g,index)=>{const exact=target*weights[g.id]/grossCents,cents=Math.floor(exact);return {id:g.id,index,cents,remainder:exact-cents}});let left=target-alloc.reduce((n,x)=>n+x.cents,0);[...alloc].sort((x,y)=>y.remainder-x.remainder||x.index-y.index).forEach((x,i)=>{if(i<left)x.cents++});for(const x of alloc)sums[x.id]=x.cents;return sums;
+ };
+ const outstandingByGroup=allocate(sourceRows,outstandingCents),repaidGroups=allocate(sourceRows,repaidCents);
+ for(const group of groups){byGroup[group.id]=outstandingByGroup[group.id]/100;reimbursedByGroup[group.id]=repaidGroups[group.id]/100;}
+ const outstandingAlloc=allocate(sourceRows,outstandingCents),repaidAlloc=allocate(sourceRows,repaidCents);
+ for(const [kind,targets] of [['debt',outstandingAlloc],['reimbursed',repaidAlloc]]){
+  for(const group of groups){const bucket=sourceRows.filter(x=>x.group.id===group.id),target=targets[group.id];if(!target||!bucket.length)continue;
+   const alloc=bucket.map((source,index)=>{const exact=source.cents*target/bucket.reduce((n,x)=>n+x.cents,0);return {source,index,cents:Math.floor(exact),remainder:exact-Math.floor(exact)}});let left=target-alloc.reduce((n,x)=>n+x.cents,0);[...alloc].sort((x,y)=>y.remainder-x.remainder||x.index-y.index).forEach((x,i)=>{if(i<left)x.cents++});
+   for(const item of alloc){if(!item.cents)continue;const {detail,expense}=item.source,day=expense?(effectiveExpenseDay(expense,k)||expense.day||15):15,date=String(detail.date||`${k}-${String(day).padStart(2,'0')}`);rows.push({name:expense?.name||detail.name||'Ajustement frais de logement',category:expense?.category||detail.category||'Logement',amount:item.cents/100,date,expenseId:expense?.id,groupId:group.id,kind});}
+  }
+ }
+ return {byGroup,reimbursedByGroup,rows,creditor:direction>0?'J':'C',debtor:direction>0?'C':'J',reimbursed:repaidCents/100,net:partnerNetCents/100};
 }
-function suiviProgressTrack(spentJ,spentC,planned,person,label,debtAmount=0){
+function suiviHousingAdjustmentRow(k=monthKey,person=suiviPersonFilter){
+ const cents=Math.round((Number(housingSplit(k).owed)||0)*100);if(!cents)return null;
+ const debtor=cents>0?'C':'J',creditor=debtor==='C'?'J':'C';if(person!=='Tout'&&person!==debtor)return null;
+ return {name:'Ajustement frais logement',category:'Logement',amount:Math.abs(cents)/100,date:`${k}-15`,party:`À payer par ${debtor==='J'?'Julien':'Carla'} à ${creditor==='J'?'Julien':'Carla'} · Frais de logement`,kind:'housing-adjustment',housingAdjustment:true,paid:false};
+}
+function suiviPartnerDebtByGroup(k=monthKey){return suiviPartnerDebtBreakdown(k).byGroup;}
+
+function suiviProgressTrack(spentJ,spentC,planned,person,label,debtAmount=0,reimbursedAmount=0,creditor='J',debtor='C'){
  const values=person==='J'?[['julien',spentJ]]:person==='C'?[['carla',spentC]]:[['julien',spentJ],['carla',spentC]];
  const total=values.reduce((sum,item)=>sum+item[1],0),width=planned?Math.min(100,Math.max(0,total/planned*100)):0;
- const segmentMarkup=values.map(([who,amount])=>{const segmentWidth=planned?Math.max(0,amount/planned*100):0;return `<i class="suivi-progress-segment ${who}" style="width:${segmentWidth}%" aria-hidden="true"></i>`});
- const debtWidth=planned?Math.max(0,debtAmount/planned*100):0,debtSegment=debtAmount>0.005?`<i class="suivi-progress-segment debt" style="width:${debtWidth}%" aria-hidden="true"></i>`:'';
- const visibleWidth=Math.min(100,Math.max(0,width+debtWidth)),julienIndex=values.findIndex(item=>item[0]==='julien');
- segmentMarkup.splice(julienIndex>=0?julienIndex+1:0,0,debtSegment);
- return `<span class="suivi-progress-track" role="img" aria-label="${label} · Julien ${eur(person==='C'?0:spentJ)} · Dette partenaire ${eur(debtAmount)} · Carla ${eur(person==='J'?0:spentC)}"><span class="suivi-progress-fill" style="width:${visibleWidth}%">${segmentMarkup.join('')}</span></span>`;
+ const debtVisible=person==='Tout'||person===creditor,repaidVisible=person==='Tout'||person===debtor,debtShown=debtVisible?debtAmount:0,repaidShown=repaidVisible?reimbursedAmount:0;
+ const debtWidth=planned?Math.max(0,debtShown/planned*100):0,repaidWidth=planned?Math.max(0,repaidShown/planned*100):0,segmentMarkup=[];
+ const pushSegment=(who,amount)=>{const segmentWidth=planned?Math.max(0,amount/planned*100):0;if(amount>0.005)segmentMarkup.push(`<i class="suivi-progress-segment ${who}" style="width:${segmentWidth}%" aria-hidden="true"></i>`)};
+ for(const [who,amount] of values){pushSegment(who,amount);const personId=who==='julien'?'J':'C';if(personId===creditor)pushSegment('debt',debtShown);if(personId===debtor)pushSegment('carla',repaidShown)}
+ const visibleWidth=Math.min(100,Math.max(0,width+debtWidth+repaidWidth));
+ return `<span class="suivi-progress-track" role="img" aria-label="${label} · Julien ${eur(person==='C'?0:spentJ)} · Dette partenaire ${eur(debtShown)} · Remboursé ${eur(repaidShown)} · Carla ${eur(person==='J'?0:spentC)}"><span class="suivi-progress-fill" style="width:${visibleWidth}%">${segmentMarkup.join('')}</span></span>`;
 }
 function suiviView(){
  const person=suiviPersonFilter==='J'?'J':suiviPersonFilter==='C'?'C':'Tout',income=person==='J'?valIncome('J'):person==='C'?valIncome('C'):valIncome('J')+valIncome('C');
@@ -290,15 +310,15 @@ function suiviView(){
  const totalBalance=balance&&['J','C'].some(id=>balance[id]!==null&&balance[id]!==undefined&&balance[id]!==''),status=totalBalance?`Solde réel saisi · ${esc(latest.split('-').reverse().join('/'))}`:'Simulation indisponible – Saisissez un solde réel…';
  const personName=person==='J'?'Julien':person==='C'?'Carla':'Tout',incomeLines=suiviIncomeLines(person),expectedIncome=Math.round(incomeLines.reduce((sum,row)=>sum+row.amount,0)*100)/100,receivedIncome=Math.round(incomeLines.filter(row=>row.received).reduce((sum,row)=>sum+row.amount,0)*100)/100,remainingIncome=Math.max(0,Math.round((expectedIncome-receivedIncome)*100)/100),incomeWidth=expectedIncome?Math.min(100,Math.max(0,receivedIncome/expectedIncome*100)):0,incomePct=expectedIncome?Math.round(receivedIncome/expectedIncome*100):0;
  const remainingBadge=value=>`<span class="suivi-remaining-badge${value<=0?' is-settled':''}">${value<=0?'Soldé':`Reste ${eur(value)}`}</span>`;
- const debt=settlement(monthKey),debtAmount=Math.abs(Number(debt.net)||0),debtDebtor=debt.net>0?'C':debt.net<0?'J':'',debtByGroup=suiviPartnerDebtByGroup(monthKey),debtVisible=person==='Tout'||person===debtDebtor;
- const rows=SUIVI_BUDGET_GROUPS.map(group=>{const lines=suiviLines(group.id,person),spent=suiviSum(lines),planned=suiviPlannedTotal(group.id,person),spentJ=suiviSum(suiviLines(group.id,'J')),spentC=suiviSum(suiviLines(group.id,'C')),remaining=Math.max(0,Math.round((planned-spent)*100)/100),budget=Math.round(income*group.rate*100)/100,pct=income?Math.round(spent/income*100):0;return `<button type="button" class="suivi-progress-row" data-suivi-detail="${group.id}" aria-label="Détail ${group.label}"><span class="suivi-progress-head"><span class="suivi-progress-title">${group.label}<small>${pct}% du revenu · repère ${eur(budget)} (${group.rate*100}%)</small></span><strong><span class="suivi-amount">${eur(spent)} <span>/ ${eur(planned)}</span></span>${remainingBadge(remaining)}</strong></span>${suiviProgressTrack(spentJ,spentC,planned,person,group.label,debtVisible?debtByGroup[group.id]:0)}</button>`}).join('');
+ const debtBreakdown=suiviPartnerDebtBreakdown(monthKey),debtAmount=Math.abs(Number(debtBreakdown.net)||0),debtByGroup=debtBreakdown.byGroup,debtor=debtBreakdown.debtor,creditor=debtBreakdown.creditor;
+ const rows=SUIVI_BUDGET_GROUPS.map(group=>{const lines=suiviLines(group.id,person),spent=suiviSum(lines),planned=suiviPlannedTotal(group.id,person),spentJ=suiviSum(suiviLines(group.id,'J')),spentC=suiviSum(suiviLines(group.id,'C')),remaining=Math.max(0,Math.round((planned-spent)*100)/100),budget=Math.round(income*group.rate*100)/100,pct=income?Math.round(spent/income*100):0;return `<button type="button" class="suivi-progress-row" data-suivi-detail="${group.id}" aria-label="Détail ${group.label}"><span class="suivi-progress-head"><span class="suivi-progress-title">${group.label}<small>${pct}% du revenu · repère ${eur(budget)} (${group.rate*100}%)</small></span><strong><span class="suivi-amount">${eur(spent)} <span>/ ${eur(planned)}</span></span>${remainingBadge(remaining)}</strong></span>${suiviProgressTrack(spentJ,spentC,planned,person,group.label,debtByGroup[group.id],debtBreakdown.reimbursedByGroup[group.id],creditor,debtor)}</button>`}).join('');
  const totalLines=SUIVI_BUDGET_GROUPS.flatMap(group=>suiviLines(group.id,person)),spent=suiviSum(totalLines),spentJ=suiviSum(SUIVI_BUDGET_GROUPS.flatMap(group=>suiviLines(group.id,'J'))),spentC=suiviSum(SUIVI_BUDGET_GROUPS.flatMap(group=>suiviLines(group.id,'C'))),planned=Math.round(SUIVI_BUDGET_GROUPS.reduce((sum,group)=>sum+suiviPlannedTotal(group.id,person),0)*100)/100,remaining=Math.max(0,Math.round((planned-spent)*100)/100),budget=Math.round(income*100)/100;
- const totalDebtVisible=debtVisible?debtAmount:0;
+ const totalDebtVisible=debtAmount; const totalReimbursed=debtBreakdown.reimbursed;
  return `<div class="eyebrow">Vue d’ensemble du budget</div>
  <h1 class="hero"><em>${esc(monthName(monthKey))}</em> · à date</h1>
  <div class="person-segments suivi-person-filter" role="group" aria-label="Filtrer le suivi par personne">${[['Tout','Tout','all'],['J','Julien','julien'],['C','Carla','carla']].map(([id,label,cls])=>`<button type="button" class="person-segment ${person===id?'selected '+cls:''}" data-suivi-person="${id}" aria-pressed="${person===id}">${label}</button>`).join('')}</div>
  <button type="button" class="suivi-progress-row suivi-income-row" data-suivi-income-detail aria-label="Détail des revenus du mois"><span class="suivi-progress-head"><span class="suivi-progress-title">Suivi des revenus<small>Salaires, aides et autres revenus · ${incomePct}% reçu</small></span><strong><span class="suivi-amount">${eur(receivedIncome)} <span>/ ${eur(expectedIncome)}</span></span>${remainingBadge(remainingIncome)}</strong></span><span class="suivi-progress-track"><i style="width:${incomeWidth}%;background:linear-gradient(90deg,#38bdf8,#73d8b2)"></i></span></button>
- <article class="card suivi-card"><div class="suivi-card-title"><div><div class="label">Repères mensuels · ${esc(personName)}</div><h2>Suivi des dépenses</h2></div><div class="suivi-bar-legend" aria-label="Bleu : Julien · Jaune : dette partenaire · Rose : Carla"><span><i class="julien"></i>Julien</span><span><i class="debt"></i>Dette partenaire</span><span><i class="carla"></i>Carla</span></div></div>${rows}<button type="button" class="suivi-total" data-suivi-detail="total" aria-label="Détail du total des dépenses"><span><b>TOTAL</b><small>Essentiels + loisirs + épargne · repère revenu ${eur(budget)}</small></span><strong><span class="suivi-amount">${eur(spent)} <span>/ ${eur(planned)}</span></span>${remainingBadge(remaining)}</strong>${suiviProgressTrack(spentJ,spentC,planned,person,'Total des dépenses',totalDebtVisible)}</button></article>
+ <article class="card suivi-card"><div class="suivi-card-title"><div><div class="label">Repères mensuels · ${esc(personName)}</div><h2>Suivi des dépenses</h2></div><div class="suivi-bar-legend" aria-label="Bleu : Julien · Jaune : dette partenaire · Rose : Carla"><span><i class="julien"></i>Julien</span><span><i class="debt"></i>Dette partenaire</span><span><i class="carla"></i>Carla</span></div></div>${rows}<button type="button" class="suivi-total" data-suivi-detail="total" aria-label="Détail du total des dépenses"><span><b>TOTAL</b><small>Essentiels + loisirs + épargne · repère revenu ${eur(budget)}</small></span><strong><span class="suivi-amount">${eur(spent)} <span>/ ${eur(planned)}</span></span>${remainingBadge(remaining)}</strong>${suiviProgressTrack(spentJ,spentC,planned,person,'Total des dépenses',totalDebtVisible,totalReimbursed,creditor,debtor)}</button></article>
  <section class="suivi-balance-layout"><article class="card suivi-balance-card"><div class="suivi-card-title"><div><div class="label">Point de départ</div><h2>Solde du compte</h2></div></div><div class="suivi-balance-inputs">${renderBalance('julien','Julien','J','julien')}${renderBalance('carla','Carla','C','carla')}</div><p class="note">Saisissez votre solde réel à date pour préparer une simulation plus précise. Le montant enregistré est conservé avec les soldes réels existants.</p></article><article class="card suivi-simulation-card"><span class="suivi-simulation-icon" aria-hidden="true">◷</span><span class="suivi-simulation-label">Projection du compte</span><strong>${status}</strong><small>Personnes affichées · ${personName}</small></article></section>`;
 }
 function suiviMonthDate(day){const [year,month]=monthKey.split('-').map(Number),safe=Math.min(Math.max(1,Number(day)||1),new Date(year,month,0).getDate());return `${monthKey}-${String(safe).padStart(2,'0')}`}
@@ -308,8 +328,9 @@ function suiviScrollTargetIndex(rows,today=dateInputToday()){if(!rows.length)ret
 function suiviScrollToToday(root,rows){const sorted=suiviSortByDate(rows),index=suiviScrollTargetIndex(sorted);if(index<0)return;const list=root.querySelector('.suivi-detail-list'),target=list?.querySelector(`[data-suivi-index=\"${index}\"]`);if(list&&target)list.scrollTop=Math.max(0,list.scrollTop+target.getBoundingClientRect().top-list.getBoundingClientRect().top)}
 function suiviDetailModal(groupId){
  const group=groupId==='total'?null:SUIVI_BUDGET_GROUPS.find(item=>item.id===groupId),groups=group?[group]:SUIVI_BUDGET_GROUPS,lines=groups.flatMap(item=>suiviLines(item.id,suiviPersonFilter)),rows=suiviDetailRows(groups,suiviPersonFilter),total=suiviSum(lines),planned=Math.round(groups.reduce((sum,item)=>sum+suiviPlannedTotal(item.id,suiviPersonFilter),0)*100)/100,remaining=Math.max(0,Math.round((planned-total)*100)/100),title=group?group.label:'Total · détail';
- const sortedRows=suiviSortByDate(rows),body=`<div class="suivi-detail-total"><span>Payé à date <strong>${eur(total)}</strong></span><span>Total prévu <strong>${eur(planned)}</strong></span><span>Reste à payer <strong>${eur(remaining)}</strong></span></div>${sortedRows.length?`<div class="suivi-detail-list">${sortedRows.map((row,index)=>`<div class="suivi-detail-line ${row.paid?'is-paid':'is-unpaid'}" data-suivi-date="${esc(row.date)}" data-suivi-index="${index}"><span><b>${esc(row.name)}</b><small>${suiviDateLabel(row.date)} · ${esc(row.category||'Sans catégorie')} · ${esc(row.party)} · ${row.paid?'Payé':'À payer'}</small></span><strong>${eur(row.amount)}</strong></div>`).join('')}</div>`:'<div class="empty">Aucune opération dans cette catégorie pour ce mois.</div>'}`;
- const root=modal(`${title} · ${monthName(monthKey)}`,body);root.querySelector('.modal')?.classList.add('suivi-detail-modal');suiviScrollToToday(root,sortedRows);
+ const breakdown=suiviPartnerDebtBreakdown(monthKey),debtVisible=suiviPersonFilter==='Tout'||suiviPersonFilter===breakdown.creditor,selectedGroupIds=new Set(groups.map(item=>item.id)),debtRows=debtVisible?breakdown.rows.filter(row=>row.kind==='debt'&&selectedGroupIds.has(row.groupId)):[],repaidRows=suiviPersonFilter==='Tout'||suiviPersonFilter===breakdown.debtor?breakdown.rows.filter(row=>row.kind==='reimbursed'&&selectedGroupIds.has(row.groupId)):[],debtTotal=Math.round(debtRows.reduce((sum,row)=>sum+row.amount,0)*100)/100,housingAdjustment=suiviHousingAdjustmentRow(monthKey,suiviPersonFilter);
+ const displayRows=[...rows.map(row=>({...row,kind:'expense'})),...(housingAdjustment&&groups.some(item=>item.type==='ESS')?[housingAdjustment]:[]),...debtRows.map(row=>({...row,kind:'debt',paid:false,party:'Dette partenaire'})),...repaidRows.map(row=>({...row,kind:'reimbursed',paid:true,party:'Remboursement partenaire'}))],sortedRows=suiviSortByDate(displayRows),body=`<div class="suivi-detail-total"><span>Payé à date <strong>${eur(total)}</strong></span><span>Total prévu <strong>${eur(planned)}</strong></span><span>Reste à payer <strong>${eur(remaining)}</strong></span><span>Dette partenaire <strong>${eur(debtTotal)}</strong></span></div><div class="suivi-detail-filters person-segments" role="group" aria-label="Filtrer par statut de paiement">${[['all','Tout'],['paid','Payé'],['unpaid','Non payé']].map(([key,label])=>`<button type="button" class="person-segment ${key==='all'?'selected all':''}" data-suivi-status-filter="${key}" aria-pressed="${key==='all'}">${label}</button>`).join('')}</div>${sortedRows.length?`<div class="suivi-detail-list">${sortedRows.map((row,index)=>`<div class="suivi-detail-line ${row.kind==='debt'?'is-debt':row.kind==='reimbursed'?'is-reimbursed':row.paid?'is-paid':'is-unpaid'}" data-suivi-status="${row.paid?'paid':'unpaid'}" data-suivi-date="${esc(row.date)}" data-suivi-index="${index}"><span><b>${esc(row.name)}</b><small>${suiviDateLabel(row.date)} · ${esc(row.category||'Sans catégorie')} · ${row.kind==='debt'?'<i class="suivi-debt-badge">Dette partenaire</i>':row.kind==='reimbursed'?'<i class="suivi-reimbursed-badge">Remboursement partenaire</i>':esc(row.party)+' · '+(row.paid?'Payé':'À payer')}</small></span><strong>${eur(row.amount)}</strong></div>`).join('')}</div>`:'<div class="empty">Aucune opération dans cette catégorie pour ce mois.</div>'}`;
+ const root=modal(`${title} · ${monthName(monthKey)}`,body);root.querySelector('.modal')?.classList.add('suivi-detail-modal');suiviScrollToToday(root,sortedRows);root.querySelectorAll('[data-suivi-status-filter]').forEach(button=>button.addEventListener('click',()=>{const status=button.dataset.suiviStatusFilter;root.querySelectorAll('[data-suivi-status-filter]').forEach(item=>{const active=item===button;item.classList.toggle('selected',active);item.classList.toggle('all',active&&status==='all');item.classList.toggle('paid',active&&status==='paid');item.classList.toggle('unpaid',active&&status==='unpaid');item.setAttribute('aria-pressed',String(active))});root.querySelectorAll('[data-suivi-status]').forEach(row=>{row.hidden=status!=='all'&&row.dataset.suiviStatus!==status})}));
 }
 function suiviDetailRows(groups,person='Tout'){
  const rows=[];
