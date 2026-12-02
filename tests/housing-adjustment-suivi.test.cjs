@@ -26,12 +26,12 @@ const context = vm.createContext({
 vm.runInContext(render.slice(breakdownStart, breakdownEnd), context);
 vm.runInContext(render.slice(housingStart, housingEnd), context);
 settlementResult = {net:130, details:[
-  {id:'advance', name:'Avance partenaire', category:'Alimentation', amount:50},
+  {id:'advance', name:'Avance partenaire', category:'Alimentation', amount:50, payer:'J'},
   {name:'Ajustement frais logement', category:'Logement', amount:80, housingAdjustment:true},
 ]};
 let debt = context.suiviPartnerDebtBreakdown('2026-12');
 assert.equal(debt.net, 50, 'housing adjustment is excluded from partner debt net');
-assert.equal(debt.byGroup.essential, 50, 'yellow debt contains partner advance only');
+assert.equal(debt.byGroup.J.essential, 50, 'yellow debt contains partner advance only');
 assert.equal(debt.rows.reduce((sum,row)=>sum+row.amount,0), 50);
 assert.deepEqual(JSON.parse(JSON.stringify(context.suiviHousingAdjustmentRow('2026-12','C'))), {
   name:'Ajustement frais logement', category:'Logement', amount:80, date:'2026-12-15',
@@ -53,5 +53,6 @@ assert.equal(context.suiviHousingAdjustmentRow('2026-12','C'), null);
 assert(render.includes("housingAdjustment&&groups.some(item=>item.type==='ESS')"), 'housing adjustment is included in housing/essential details');
 assert(render.includes("row.kind==='debt'?'is-debt'"), 'housing rows do not take partner-debt styling');
 const calculations = fs.readFileSync(path.join(__dirname, '../js/core/expense-calculations.js'), 'utf8');
-assert(calculations.includes("details.filter(d=>!d.housingAdjustment)"), 'debt source drilldown excludes housing adjustment');
+assert(calculations.includes("details.filter(d=>!d.housingAdjustment&&!d.reimbursement)"), 'source lines distinguish advances, reimbursements, and housing adjustment');
+assert(calculations.includes("name:'Ajustement logement'"), 'housing adjustment is represented in the signed settlement breakdown');
 console.log('housing-adjustment-suivi tests passed');

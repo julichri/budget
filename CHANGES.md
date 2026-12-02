@@ -49,3 +49,39 @@ No backend migration is required.
 - Elle figure dans le détail Essentiels/Logement et du total uniquement chez la personne débitrice, avec le bénéficiaire et le montant explicites. Le signe de `housingSplit().owed` détermine le débiteur.
 - Elle est exclue du segment jaune, de ses sources et du détail « Dette partenaire »; le calcul général `settlement().net` reste inchangé. Le partage signé par personne s’annule sur le total foyer.
 - Ajout du test `housing-adjustment-suivi.test.cjs`; cache service worker incrémenté à `a-deux-budget-reorganise-v35`.
+
+
+## Réconciliation du détail de la dette partenaire
+
+- Le détail de la carte « Dette partenaire · mois complet » présente les sources de règlement signées et réconcilie avance Julien→Carla, avance Carla→Julien, remboursements et ajustement logement avec le total affiché. Les lignes « Remboursements » et « Ajustement logement » sont explicites; l’ajustement reste un coût logement, pas une avance ni une source jaune.
+- Corrigé le calcul de part partenaire pour les dépenses individuelles interprétées via leurs parts, et le rendu de part partagée en mode avance afin que l’EDF payé par Julien compte la part Carla et que les dépenses Julien payées par Carla soient soustraites.
+- Ajout du test `partner-debt-reconciliation.test.cjs` (reconciliation 513,59 €); cache service worker incrémenté à `a-deux-budget-reorganise-v37`.
+
+
+## Dette partenaire · Accueil (v38)
+
+- La carte « Dette partenaire · mois complet » inclut désormais les sources payées et les soldes à venir, nets des remboursements. Le sous-titre distingue les montants nets déjà payés et à venir.
+- Le détail de carte utilise le même périmètre de mois complet et continue à réconcilier toutes les lignes avec le total. L’ajustement frais logement reste un coût logement unique et distinct des avances. Le Suivi conserve le règlement payé uniquement.
+- Les versements fractionnaires sont cumulés par dépense avant arrondi; compatibilité des anciens partages COM/J conservée et testée.
+- Ajout de `partner-debt-paid-upcoming.test.cjs`; cache service worker incrémenté de v37 à v38.
+
+
+## Masquer la dette restante automatique dans Dépenses (v39)
+
+- L’onglet **Dépenses** n’affiche plus les opérations de compte automatiques qui représentent la « dette restante » (rôles `remaining-*` et `default-*`).
+- Les écritures de remboursement payées/reçues restent visibles. Seul le filtrage de la liste Dépenses est modifié; les calculs de règlement, la carte et le détail de dette partenaire, Suivi, totaux et projection de compte restent inchangés.
+- Ajout du test `expense-hide-remaining-account-operations.test.cjs`; cache du service worker incrémenté de v38 à v39.
+
+
+## Dette partenaire Suivi : afficher le non-remboursé par créancier (v40)
+
+- Le jaune Suivi suit séparément les avances payées de Julien et de Carla, et déduit seulement les remboursements adressés à chaque créancier. Les remboursements sont affectés FIFO aux sources de dette existantes, en centimes; les soldes croisés ne se compensent donc plus dans l’affichage jaune. `settlement()` n’est pas modifié.
+- Les modales de catégorie et Total n’affichent plus de lignes par dépense pour les avances payées : elles montrent des lignes synthétiques « Dette partenaire (non remboursée) » agrégées par catégorie/partenaire; les montants remboursés restent distincts en rose au débiteur. Le jaune reste informatif, hors totaux dépense. Accueil et Dépenses inchangés.
+- Ajout du test `suivi-partner-debt-unreimbursed.test.cjs` pour 160 € avancés/100 € remboursés (60 € restants) et 90 € dans l’autre sens; cache service worker incrémenté de v39 à v40.
+
+
+## Détail cliquable des avances non remboursées du Suivi (v41)
+
+- Le montant jaune synthétique dans les modales de catégorie du Suivi ouvre maintenant une vue détaillée des dépenses avancées concernées : date, nom, montant complet, part partenaire, remboursement FIFO déjà imputé et solde restant. Le bouton est utilisable au clavier et identifiable visuellement comme cliquable.
+- Le détail reste explicatif : les totaux jaunes n’entrent pas dans les dépenses; `settlement()`, la carte Accueil et l’onglet Dépenses ne sont pas modifiés.
+- Test `suivi-partner-debt-unreimbursed.test.cjs` étendu pour vérifier le détail par dépense et sa réconciliation FIFO; cache du service worker incrémenté de v40 à v41.
