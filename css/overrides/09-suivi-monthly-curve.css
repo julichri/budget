@@ -1,7 +1,7 @@
 .suivi-monthly-curve{margin:18px 0 4px;padding:16px 14px 12px;border-radius:20px;background:linear-gradient(145deg,#202e27,#17201e)}
 .suivi-monthly-curve .suivi-card-title{margin-bottom:8px}
 .suivi-monthly-curve .suivi-card-title h2{font-size:18px}
-.suivi-curve-period{color:var(--muted);font-size:10px}
+.suivi-monthly-curve .suivi-curve-period{color:var(--muted);font-size:10px}
 .suivi-curve-chart-wrap{width:100%;min-width:0;overflow:hidden}
 .suivi-curve-chart{display:block;width:100%;height:270px;overflow:visible}
 .suivi-curve-grid{stroke:#ffffff16;stroke-width:1}
@@ -24,14 +24,55 @@
 .suivi-curve-legend i.julien{background:#38bdf8}
 .suivi-curve-legend i.carla{background:#f472b6}
 .suivi-curve-legend i.total{background:#fbbf24}
-.suivi-curve-note,.suivi-curve-empty{margin:9px 2px 0;color:var(--muted);font-size:11px;line-height:1.45}
+.suivi-curve-note,.suivi-curve-empty{height:16px;overflow:hidden;margin:9px 2px 0;color:var(--muted);font-size:11px;line-height:16px;white-space:nowrap;text-overflow:ellipsis}
 @media(max-width:420px){.suivi-monthly-curve{padding:13px 9px 10px}.suivi-curve-chart{height:235px}.suivi-curve-axis{font-size:9px}.suivi-curve-legend{font-size:10px;gap:8px 10px}}
 .suivi-curve-openings{display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px;margin:9px 2px 10px;color:var(--muted);font-size:11px}
 .suivi-curve-openings label{display:grid;gap:4px;font-weight:700}
 .suivi-curve-openings input{width:118px;min-height:34px;padding:6px 8px;border:1px solid #ffffff24;border-radius:9px;background:#ffffff0b;color:var(--text);font:inherit}
 .suivi-curve-openings>span{padding-bottom:8px}
 .suivi-curve-openings strong{color:var(--text)}
+
 .suivi-curve-zero{stroke:#fff;stroke-width:1.4;stroke-dasharray:5 5;opacity:.9;pointer-events:none}
-.suivi-curve-values{display:flex;flex-wrap:wrap;gap:8px 16px;margin:5px 3px 0}
-.suivi-curve-value{display:grid;gap:2px;color:var(--muted);font-size:10px}
-.suivi-curve-value strong{color:var(--text);font-size:11px;font-variant-numeric:tabular-nums}
+.suivi-curve-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;height:38px;overflow:hidden;margin:5px 3px 0}
+.suivi-curve-value{display:grid;min-width:0;gap:2px;color:var(--muted);font-size:10px}
+.suivi-curve-value strong{overflow:hidden;color:var(--text);font-size:clamp(9px,2.7vw,11px);font-variant-numeric:tabular-nums;text-overflow:ellipsis;white-space:nowrap}
+/* Fixed-height trigger: hover only updates balances and never changes layout. */
+.suivi-curve-open-list{display:flex;align-items:center;justify-content:center;width:100%;height:42px;min-height:42px;flex:0 0 42px;box-sizing:border-box;margin:12px 2px 0;padding:8px 14px;border:1px solid #fbbf2455;border-radius:12px;background:linear-gradient(110deg,#fbbf241c,#ffffff08);color:#f6d477;font:inherit;font-size:12px;font-weight:800;letter-spacing:.01em;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+.suivi-curve-open-list:hover{background:#fbbf2428;border-color:#fbbf2488}
+.suivi-curve-open-list:active{transform:translateY(1px)}
+.suivi-curve-open-list:focus-visible,.suivi-curve-dialog-close:focus-visible,.suivi-curve-mode-toggle:focus-visible{outline:2px solid #fbbf24;outline-offset:3px}
+.suivi-curve-modal{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:18px;isolation:isolate}
+.suivi-curve-modal[hidden]{display:none}
+.suivi-curve-modal-backdrop{position:absolute;inset:0;background:rgba(3,8,7,.78);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
+.suivi-curve-dialog{position:relative;z-index:1;display:flex;flex-direction:column;width:min(100%,620px);max-height:min(82vh,760px);overflow:hidden;border:1px solid #ffffff20;border-radius:20px;background:linear-gradient(155deg,#202e27,#111a17 76%);box-shadow:0 28px 90px #000b;color:var(--text);animation:suivi-curve-modal-in .18s ease-out both}
+@keyframes suivi-curve-modal-in{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+.suivi-curve-dialog-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:20px 20px 15px;border-bottom:1px solid #ffffff12}
+.suivi-curve-dialog-kicker{color:#f6d477;font-size:9px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.suivi-curve-dialog-header h3{margin:5px 0 0;color:var(--text);font-size:18px;line-height:1.25}
+.suivi-curve-dialog-close{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:1px solid #ffffff1c;border-radius:10px;background:#ffffff08;color:var(--text);font:inherit;font-size:25px;line-height:1;cursor:pointer;transition:background .16s ease,border-color .16s ease}
+.suivi-curve-dialog-close:hover{background:#ffffff16;border-color:#ffffff38}
+.suivi-curve-dialog .suivi-curve-list-toolbar{margin:0;padding:12px 20px;border-bottom:1px solid #ffffff10}
+.suivi-curve-dialog .suivi-curve-list-heading{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.1em}
+.suivi-curve-mode-toggle{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:4px 9px;border:1px solid #ffffff24;border-radius:999px;background:#101a17;color:var(--muted);font:inherit;font-size:10px;font-weight:800;cursor:pointer;transition:border-color .16s ease,background .16s ease,color .16s ease}
+.suivi-curve-mode-toggle:hover{border-color:#ffffff48;color:var(--text)}
+.suivi-curve-mode-toggle.is-active{border-color:#fbbf2460;background:#fbbf2418;color:#f6d477}
+.suivi-curve-mode-label{white-space:nowrap;opacity:.64}
+.suivi-curve-mode-label.is-current{opacity:1;color:var(--text)}
+.suivi-curve-switch{position:relative;display:inline-flex;flex:0 0 29px;width:29px;height:16px;align-items:center;padding:2px;border:1px solid #ffffff2a;border-radius:999px;background:#ffffff14;transition:background .16s ease,border-color .16s ease}
+.suivi-curve-switch i{display:block;width:10px;height:10px;border-radius:50%;background:#9aa7a0;transform:translateX(0);transition:transform .16s ease,background .16s ease}
+.suivi-curve-mode-toggle.is-active .suivi-curve-switch{border-color:#e7bd4b;background:#e7bd4b44}
+.suivi-curve-mode-toggle.is-active .suivi-curve-switch i{background:#fbbf24;transform:translateX(13px)}
+.suivi-curve-modal-content{min-height:100px;overflow:auto;padding:12px 14px 16px;overscroll-behavior:contain;scrollbar-color:#ffffff30 transparent}
+.suivi-curve-operations{overflow:auto;border:1px solid #ffffff16;border-radius:11px;background:#0d151222;overscroll-behavior:contain}
+.suivi-curve-operation{display:grid;grid-template-columns:74px minmax(0,1fr) auto auto auto;align-items:center;gap:8px;padding:10px 11px;border-bottom:1px solid #ffffff0d;color:var(--text);font-size:11px;font-variant-numeric:tabular-nums}
+.suivi-curve-operation:last-child{border-bottom:0}
+.suivi-curve-operation.is-paid{opacity:.55}
+.suivi-curve-operation.is-future{opacity:1}
+.suivi-curve-operation.is-selected{background:#ffffff13;box-shadow:inset 3px 0 #fbbf24}
+.suivi-curve-operation time,.suivi-curve-operation-person,.suivi-curve-operation-status{color:var(--muted);white-space:nowrap}
+.suivi-curve-operation-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.suivi-curve-operation-amount{white-space:nowrap}
+.suivi-curve-operation-amount.is-positive{color:#73d8a3}
+.suivi-curve-operation-amount.is-negative{color:#ffb0a8}
+.suivi-curve-operations-empty{padding:24px 10px;text-align:center;color:var(--muted);font-size:12px}
+@media(max-width:520px){.suivi-curve-modal{align-items:flex-end;padding:8px}.suivi-curve-dialog{width:100%;max-height:86vh;border-radius:18px 18px 12px 12px}.suivi-curve-dialog-header{padding:17px 15px 13px}.suivi-curve-dialog .suivi-curve-list-toolbar{padding:10px 15px}.suivi-curve-modal-content{padding:10px 9px 14px}.suivi-curve-operation{grid-template-columns:60px minmax(0,1fr) auto;gap:5px;padding:9px 8px}.suivi-curve-operation-person{grid-column:2;grid-row:2}.suivi-curve-operation-status{grid-column:1;grid-row:2}.suivi-curve-operation-amount{grid-column:3;grid-row:1 / span 2}.suivi-curve-mode-toggle{gap:6px;padding-inline:7px;font-size:9px}}

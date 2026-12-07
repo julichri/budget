@@ -8,33 +8,77 @@ function suiviDailyCurveDay(value, month, fallbackDay) {
  return Number.isInteger(candidate) && candidate >= 1 ? Math.min(candidate, days) : 1;
 }
 
+// Unpaid forecast entries with no date, or scheduled for today/past, roll to tomorrow.
+function suiviCurveForecastDate(date, fallbackDay, month, paid, now = new Date()) {
+ const valid = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
+ const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+ let candidate = valid(date) && String(date).slice(0,7) === month ? String(date) : '';
+ if (!candidate && Number.isInteger(Number(fallbackDay)) && Number(fallbackDay) > 0) {
+  const [year, monthNumber] = month.split('-').map(Number), days = new Date(year, monthNumber, 0).getDate();
+  candidate = `${month}-${String(Math.min(days, Number(fallbackDay))).padStart(2,'0')}`;
+ }
+ if (paid || today.slice(0,7) !== month || (candidate && candidate > today)) return candidate || (valid(date) ? String(date) : '');
+ const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+ return `${tomorrow.getFullYear()}-${String(tomorrow.getMonth()+1).padStart(2,'0')}-${String(tomorrow.getDate()).padStart(2,'0')}`;
+}
+
 // Rows are the same calculated rows shown by the Suivi income and expense-detail modals.
-function buildSuiviDailyCurve(k, incomeRows, expenseRows, openingBalances = {J:0, C:0}) {
+function buildSuiviDailyCurve(k, incomeRows, expenseRows, openingBalances = {J:0, C:0}, now = new Date()) {
  const [year, monthNumber] = k.split('-').map(Number);
  const days = new Date(year, monthNumber, 0).getDate();
  const daily = {julien:Array(days + 1).fill(0), carla:Array(days + 1).fill(0)};
  const upcoming = {julien:Array(days + 1).fill(false), carla:Array(days + 1).fill(false), total:Array(days + 1).fill(false)};
- const add = (person, day, amount, isUpcoming = false) => {
+ const events = [];
+ const add = (row, person, amount, paid, name) => {
   const key = person === 'C' || person === 'Carla' ? 'carla' : 'julien';
-  const index = Math.max(1, Math.min(days, Number(day) || 1));
-  daily[key][index] += Math.round((Number(amount) || 0) * 100);
-  if (isUpcoming && Number(amount)) { upcoming[key][index] = true; upcoming.total[index] = true; }
+  const effectiveDate = suiviCurveForecastDate(row.date, row.fallbackDay, k, paid, now);
+  const day = suiviDailyCurveDay(effectiveDate, k, row.fallbackDay);
+  const cents = Math.round((Number(amount) || 0) * 100);
+  daily[key][day] += cents;
+  if (!paid && cents) { upcoming[key][day] = true; upcoming.total[day] = true; }
+  const normalizedPerson = key === 'carla' ? 'C' : 'J';
+  const fallbackDate = `${k}-${String(day).padStart(2,'0')}`;
+  events.push({date:/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate || '') ? effectiveDate : fallbackDate,
+   plotDay:day, person:normalizedPerson, name:String(name || 'Opération'), amount:cents / 100,
+   paid:!!paid, status:paid?'Payé':'Prévu', order:events.length});
  };
  for (const row of incomeRows || []) {
-  add(row.person, suiviDailyCurveDay(row.date, k, row.fallbackDay), Math.max(0, Number(row.amount) || 0), row.received !== true);
+  const person = row.person;
+  add(row, person, Math.max(0, Number(row.amount) || 0), row.received === true, row.name || row.income?.name || 'Revenu');
  }
  for (const row of expenseRows || []) {
-  add(row.person, suiviDailyCurveDay(row.date, k, row.fallbackDay), -Math.max(0, Number(row.amount) || 0), row.paid !== true);
+  const person = row.person;
+  add(row, person, -Math.max(0, Number(row.amount) || 0), row.paid === true, row.name || 'Dépense');
  }
  const points = [];
  let julien = Math.round((Number(openingBalances.J) || 0) * 100), carla = Math.round((Number(openingBalances.C) || 0) * 100);
+ const isCurrentMonth = year === now.getFullYear() && monthNumber === now.getMonth() + 1;
+ // In the current month, the entered balances are an end-of-day anchor for today,
+ // not a balance at the start of the month. Reconstruct the past backwards and
+ // apply only later-dated flows to the future so today's flows are not counted twice.
+ const anchorDay = isCurrentMonth ? Math.max(1, Math.min(days, now.getDate())) : 0;
  const opening = {julien:julien / 100, carla:carla / 100, total:(julien + carla) / 100};
- for (let day = 1; day <= days; day++) {
-  julien += daily.julien[day];
-  carla += daily.carla[day];
-  points.push({day, julien:julien / 100, carla:carla / 100, total:(julien + carla) / 100});
+ const pointForDay = day => ({day, julien:julien / 100, carla:carla / 100, total:(julien + carla) / 100});
+ const byDay = Array(days + 1);
+ if (anchorDay) {
+  for (let day = anchorDay; day >= 1; day--) {
+   byDay[day] = pointForDay(day);
+   if (day > 1) { julien -= daily.julien[day]; carla -= daily.carla[day]; }
+  }
+  julien = Math.round((Number(openingBalances.J) || 0) * 100);
+  carla = Math.round((Number(openingBalances.C) || 0) * 100);
+  for (let day = anchorDay + 1; day <= days; day++) {
+   julien += daily.julien[day]; carla += daily.carla[day];
+   byDay[day] = pointForDay(day);
+  }
+ } else {
+  for (let day = 1; day <= days; day++) {
+   julien += daily.julien[day]; carla += daily.carla[day];
+   byDay[day] = pointForDay(day);
+  }
  }
- return {days, points, daily, upcoming, opening};
+ for (let day = 1; day <= days; day++) points.push(byDay[day]);
+ return {days, points, daily, upcoming, opening, anchorDay, events};
 }
 
 // Maps an SVG x-coordinate to the nearest date's end-of-day balances.
@@ -60,6 +104,50 @@ function suiviCurveSeriesKeys(filter = 'Tout') {
  if (filter === 'J') return ['julien'];
  if (filter === 'C') return ['carla'];
  return ['julien', 'carla', 'total'];
+}
+
+function suiviCurveOperations(model, filter = 'Tout') {
+ const person = filter === 'J' ? 'J' : filter === 'C' ? 'C' : null;
+ return [...(model?.events || [])].filter(event => !person || event.person === person)
+  .sort((a,b) => String(a.date).localeCompare(String(b.date)) || a.order - b.order);
+}
+
+function suiviCurveOperationStatusClass(event) {
+ return event?.paid ? 'is-paid' : 'is-future';
+}
+
+function suiviCurveOperationMatchesDate(event, date) {
+ return String(event?.date || '') === String(date || '');
+}
+
+const SUIVI_CURVE_LIST_MODE_KEY = 'budgetSuiviCurveListMode';
+function suiviCurveListMode() {
+ try { return localStorage.getItem(SUIVI_CURVE_LIST_MODE_KEY) === 'date' ? 'date' : 'all'; }
+ catch (_) { return 'all'; }
+}
+function suiviCurveSetListMode(mode) {
+ const value = mode === 'date' ? 'date' : 'all';
+ try { localStorage.setItem(SUIVI_CURVE_LIST_MODE_KEY, value); } catch (_) {}
+ return value;
+}
+function suiviCurveVisibleOperations(model, filter, date, mode = 'all') {
+ const operations = suiviCurveOperations(model, filter);
+ return mode === 'date' ? operations.filter(event => suiviCurveOperationMatchesDate(event, date)) : operations;
+}
+
+function suiviCurveFormatOperationAmount(amount) {
+ const money = new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
+ const value = Number(amount) || 0;
+ return `${value >= 0 ? '+' : '−'}${money.format(Math.abs(value))}`;
+}
+
+function suiviCurveOperationsMarkup(model, filter = 'Tout', date, month, mode = 'date') {
+ const operations = suiviCurveVisibleOperations(model, filter, date, mode);
+ if (!operations.length) return '<div class="suivi-curve-operations-empty">Aucune opération à cette date</div>';
+ return `<div class="suivi-curve-operations" aria-label="Opérations ${mode === 'date' ? 'à cette date' : 'du mois'}">${operations.map(event => {
+  const selected = suiviCurveOperationMatchesDate(event, date);
+  return `<div class="suivi-curve-operation ${suiviCurveOperationStatusClass(event)}${selected?' is-selected':''}" data-operation-date="${esc(event.date)}"><time datetime="${esc(event.date)}">${esc(event.date.slice(8,10)+'/'+event.date.slice(5,7)+'/'+event.date.slice(0,4))}</time><span class="suivi-curve-operation-name">${esc(event.name)}</span><span class="suivi-curve-operation-person">${event.person==='C'?'Carla':'Julien'}</span><strong class="suivi-curve-operation-amount ${event.amount>=0?'is-positive':'is-negative'}">${esc(suiviCurveFormatOperationAmount(event.amount))}</strong><span class="suivi-curve-operation-status">${esc(event.status)}</span></div>`;
+ }).join('')}</div>`;
 }
 
 function suiviCurveNoteText(point, month, filter = 'Tout') {
@@ -110,15 +198,58 @@ function suiviDailyCurveMarkup(model, k) {
  const ticks = [min, (min + max) / 2, max];
  const xTicks = [1, Math.ceil(days / 4), Math.ceil(days / 2), Math.ceil(days * 3 / 4), days].filter((day, index, all) => all.indexOf(day) === index);
  const defaultPoint = points[suiviCurveDefaultDay(k, days) - 1];
+ const defaultDate = `${k}-${String(defaultPoint.day).padStart(2,'0')}`;
  const money = new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
  const legend = keys.map(key => `<span class="suivi-curve-series ${classes[key]}"><i class="${classes[key]}"></i>${labels[key]}</span>`).join('');
  const summary = point => keys.map(key => `<span class="suivi-curve-value ${classes[key]}"><b>${labels[key]}</b><strong>${esc(money.format(point[key]))}</strong></span>`).join('');
- root.innerHTML = `<div class="suivi-curve-chart-wrap"><svg class="suivi-curve-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Simulation du solde des comptes du 1er au ${days} ${esc(monthName(k))}"><g>${ticks.map(value => `<line class="suivi-curve-grid" x1="${L}" x2="${W-R}" y1="${y(value)}" y2="${y(value)}"/><text class="suivi-curve-axis" x="${L-8}" y="${y(value)+4}" text-anchor="end">${esc(fmt.format(value))} €</text>`).join('')}<line class="suivi-curve-zero" x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}"/>${xTicks.map(day => `<text class="suivi-curve-axis" x="${x(day)}" y="${H-12}" text-anchor="middle">${day}</text>`).join('')}${keys.map(key => line(key,classes[key])).join('')}</g><line class="suivi-curve-crosshair" x1="${L}" x2="${L}" y1="${T}" y2="${H-B}" hidden/>${keys.map(key => `<circle class="suivi-curve-marker ${classes[key]}" data-curve-marker="${key}" r="4" hidden/>`).join('')}<rect class="suivi-curve-hitarea" x="${L}" y="${T}" width="${innerW}" height="${innerH}"/></svg></div><div class="suivi-curve-legend">${legend}</div><div class="suivi-curve-values" aria-live="polite">${summary(defaultPoint)}</div><p class="suivi-curve-note" role="status" aria-live="polite">${esc(suiviCurveNoteText(defaultPoint, k, filter))}</p>`;
+ root.innerHTML = `<div class="suivi-curve-chart-wrap"><svg class="suivi-curve-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Simulation du solde des comptes du 1er au ${days} ${esc(monthName(k))}"><g>${ticks.map(value => `<line class="suivi-curve-grid" x1="${L}" x2="${W-R}" y1="${y(value)}" y2="${y(value)}"/><text class="suivi-curve-axis" x="${L-8}" y="${y(value)+4}" text-anchor="end">${esc(fmt.format(value))} €</text>`).join('')}<line class="suivi-curve-zero" x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}"/>${xTicks.map(day => `<text class="suivi-curve-axis" x="${x(day)}" y="${H-12}" text-anchor="middle">${day}</text>`).join('')}${keys.map(key => line(key,classes[key])).join('')}</g><line class="suivi-curve-crosshair" x1="${L}" x2="${L}" y1="${T}" y2="${H-B}" hidden/>${keys.map(key => `<circle class="suivi-curve-marker ${classes[key]}" data-curve-marker="${key}" r="4" hidden/>`).join('')}<rect class="suivi-curve-hitarea" x="${L}" y="${T}" width="${innerW}" height="${innerH}"/></svg></div><div class="suivi-curve-legend">${legend}</div><div class="suivi-curve-values" aria-live="polite">${summary(defaultPoint)}</div><p class="suivi-curve-note" role="status" aria-live="polite">${esc(suiviCurveNoteText(defaultPoint, k, filter))}</p><button type="button" class="suivi-curve-open-list" data-suivi-curve-open-list>Voir les opérations</button><div class="suivi-curve-modal" data-suivi-curve-modal hidden><div class="suivi-curve-modal-backdrop" data-suivi-curve-close></div><section class="suivi-curve-dialog" role="dialog" aria-modal="true" aria-labelledby="suivi-curve-dialog-title"><header class="suivi-curve-dialog-header"><div><span class="suivi-curve-dialog-kicker">Mouvements du budget</span><h3 id="suivi-curve-dialog-title" data-suivi-curve-dialog-title>Opérations</h3></div><button type="button" class="suivi-curve-dialog-close" data-suivi-curve-close aria-label="Fermer">×</button></header><div class="suivi-curve-list-toolbar"><span class="suivi-curve-list-heading">Afficher</span><button type="button" class="suivi-curve-mode-toggle" data-suivi-curve-mode-toggle aria-pressed="false"><span class="suivi-curve-mode-label">Cette date</span><span class="suivi-curve-switch" aria-hidden="true"><i></i></span><span class="suivi-curve-mode-label">Tout le mois</span></button></div><div class="suivi-curve-modal-content" data-suivi-curve-modal-content></div></section></div>`;
  const svg = root.querySelector('.suivi-curve-chart');
  const crosshair = svg.querySelector('.suivi-curve-crosshair'), note = root.querySelector('.suivi-curve-note');
  const valuesRoot = root.querySelector('.suivi-curve-values');
  const defaultNote = suiviCurveNoteText(defaultPoint, k, filter);
  const markers = keys.map(key => svg.querySelector(`[data-curve-marker="${key}"]`));
+ let activeDate = defaultDate;
+ const modal = root.querySelector('[data-suivi-curve-modal]');
+ const openButton = root.querySelector('[data-suivi-curve-open-list]');
+ const closeModal = () => {
+  if (modal.hidden) return;
+  modal.hidden = true;
+  document.body.style.overflow = modal.dataset.previousOverflow || '';
+  openButton.focus();
+ };
+ const renderModal = (dateSnapshot, filterSnapshot) => {
+  const mode = suiviCurveListMode();
+  const dateLabel = `${dateSnapshot.slice(8,10)}/${dateSnapshot.slice(5,7)}/${dateSnapshot.slice(0,4)}`;
+  root.querySelector('[data-suivi-curve-dialog-title]').textContent = mode === 'date' ? `Opérations · ${dateLabel}` : `Opérations · ${monthName(k)}`;
+  const toggle = root.querySelector('[data-suivi-curve-mode-toggle]');
+  toggle.classList.toggle('is-active', mode === 'all');
+  toggle.setAttribute('aria-pressed', String(mode === 'all'));
+  toggle.setAttribute('aria-label', mode === 'date' ? 'Cette date sélectionnée. Afficher tout le mois' : 'Tout le mois sélectionné. Afficher cette date');
+  root.querySelectorAll('.suivi-curve-mode-label')[0].classList.toggle('is-current', mode === 'date');
+  root.querySelectorAll('.suivi-curve-mode-label')[1].classList.toggle('is-current', mode === 'all');
+  root.querySelector('[data-suivi-curve-modal-content]').innerHTML = suiviCurveOperationsMarkup(model, filterSnapshot, dateSnapshot, k, mode);
+ };
+ openButton.addEventListener('click', () => {
+  // Freeze the hovered date and current person filter for this modal session.
+  modal.dataset.openDate = activeDate;
+  modal.dataset.openFilter = typeof suiviPersonFilter === 'undefined' ? 'Tout' : suiviPersonFilter;
+  renderModal(modal.dataset.openDate, modal.dataset.openFilter);
+  modal.dataset.previousOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
+  modal.hidden = false;
+  root.querySelector('.suivi-curve-dialog-close').focus();
+ });
+ root.addEventListener('click', event => {
+  if (event.target.closest('[data-suivi-curve-close]')) closeModal();
+  if (event.target.closest('[data-suivi-curve-mode-toggle]') && !modal.hidden) {
+   suiviCurveSetListMode(suiviCurveListMode() === 'date' ? 'all' : 'date');
+   // Keep the date/filter captured when the modal opened; pointer movement cannot change it.
+   renderModal(modal.dataset.openDate, modal.dataset.openFilter);
+  }
+ });
+ if (root._suiviCurveKeydown) document.removeEventListener('keydown', root._suiviCurveKeydown);
+ root._suiviCurveKeydown = event => { if (event.key === 'Escape' && !modal.hidden) closeModal(); };
+ document.addEventListener('keydown', root._suiviCurveKeydown);
  const hide = () => { crosshair.setAttribute('hidden',''); markers.forEach(marker => marker.setAttribute('hidden','')); note.textContent = defaultNote; valuesRoot.innerHTML = summary(defaultPoint); };
  const show = event => {
   const matrix = svg.getScreenCTM(); let svgX;
@@ -129,6 +260,7 @@ function suiviDailyCurveMarkup(model, k) {
   crosshair.setAttribute('x1',px); crosshair.setAttribute('x2',px); crosshair.removeAttribute('hidden');
   markers.forEach((marker,index) => { marker.setAttribute('cx',px); marker.setAttribute('cy',y(point[keys[index]])); marker.removeAttribute('hidden'); });
   note.textContent = suiviCurveNoteText(point, k, filter); valuesRoot.innerHTML = summary(point);
+  activeDate = `${k}-${String(point.day).padStart(2,'0')}`;
  };
  svg.addEventListener('pointermove',show); svg.addEventListener('pointerleave',hide); svg.addEventListener('pointercancel',hide); svg.addEventListener('touchend',hide,{passive:true}); svg.addEventListener('touchcancel',hide,{passive:true});
 }
@@ -139,6 +271,11 @@ function suiviCurveOpeningBalances(k) {
   const saved = JSON.parse(localStorage.getItem(key) || 'null');
   if (saved && Number.isFinite(Number(saved.J)) && Number.isFinite(Number(saved.C))) return {J:Number(saved.J), C:Number(saved.C)};
  } catch (_) {}
+ const today = typeof dateInputToday === 'function' ? dateInputToday() : '';
+ if (today && today.slice(0,7) === k && typeof accountEvolutionBalancesAtToday === 'function') {
+  const actual = accountEvolutionBalancesAtToday();
+  return {J:actual.J === null ? 0 : Number(actual.J) || 0, C:actual.C === null ? 0 : Number(actual.C) || 0};
+ }
  const opening = typeof data !== 'undefined' && data?.openingBalances || {};
  return {J:Number(opening.J) || 0, C:Number(opening.C) || 0};
 }
@@ -147,22 +284,21 @@ function mountSuiviMonthlyCurve() {
  const view = document.getElementById('view'), layout = view?.querySelector('.suivi-card');
  if (!layout || view.querySelector('[data-suivi-monthly-curve]')) return;
  const card = document.createElement('article'); card.className = 'card suivi-monthly-curve';
- card.innerHTML = '<div class="suivi-card-title"><div><div class="label">Simulation de solde · mois sélectionné</div><h2>Solde bancaire, jour par jour</h2></div><span class="suivi-curve-period">Du 1er au dernier jour</span></div><div class="suivi-curve-openings"><label>Solde initial Julien (€)<input type="number" step="0.01" inputmode="decimal" data-suivi-opening="J" aria-label="Solde de départ Julien"></label><label>Solde initial Carla (€)<input type="number" step="0.01" inputmode="decimal" data-suivi-opening="C" aria-label="Solde de départ Carla"></label><span>Total initial <strong data-suivi-opening-total></strong></span></div><div data-suivi-monthly-curve aria-live="polite"><div class="suivi-curve-empty">Chargement de la courbe…</div></div>';
+ card.innerHTML = '<div class="suivi-card-title"><div><div class="label">Simulation de solde · mois sélectionné</div><h2>Solde bancaire, jour par jour</h2></div><span class="suivi-curve-period">Du 1er au dernier jour</span></div><div class="suivi-curve-openings"><label>Solde aujourd’hui Julien (€)<input type="number" step="0.01" inputmode="decimal" data-suivi-opening="J" data-account-balance="J" aria-label="Solde aujourd’hui Julien"></label><label>Solde aujourd’hui Carla (€)<input type="number" step="0.01" inputmode="decimal" data-suivi-opening="C" data-account-balance="C" aria-label="Solde aujourd’hui Carla"></label><span>Total aujourd’hui <strong data-suivi-opening-total></strong></span></div><div data-suivi-monthly-curve aria-live="polite"><div class="suivi-curve-empty">Chargement de la courbe…</div></div>';
  layout.insertAdjacentElement('afterend', card);
  try {
   // These are the exact row builders used by “Revenus · mois” and “Total · détail”.
-  const incomeRows = ['J','C'].flatMap(person => suiviIncomeLines(person).map(row => ({person, amount:row.amount, date:row.date, received:row.received})));
+  const incomeRows = ['J','C'].flatMap(person => suiviIncomeLines(person).map(row => ({person, amount:row.amount, date:row.date, fallbackDay:Number(String(row.date||'').slice(8,10))||undefined, name:row.income?.name, income:row.income, received:row.received})));
   const groups = SUIVI_BUDGET_GROUPS;
-  const expenseRows = ['J','C'].flatMap(person => suiviDetailRows(groups, person).map(row => ({person, amount:row.amount, date:row.date, paid:row.paid})));
+  const expenseRows = ['J','C'].flatMap(person => suiviDetailRows(groups, person).map(row => ({person, amount:row.amount, date:row.date, fallbackDay:Number(String(row.date||'').slice(8,10))||undefined, name:row.name, paid:row.paid})));
   const opening = suiviCurveOpeningBalances(monthKey);
   const inputs = card.querySelectorAll('[data-suivi-opening]');
   inputs.forEach(input => { input.value = opening[input.dataset.suiviOpening]; input.addEventListener('input', () => {
    const values = {};
    card.querySelectorAll('[data-suivi-opening]').forEach(field => { values[field.dataset.suiviOpening] = Number(field.value) || 0; });
-   try { localStorage.setItem(`budgetSuiviCurveOpening:${monthKey}`, JSON.stringify(values)); } catch (_) {}
    card.querySelector('[data-suivi-opening-total]').textContent = eur(values.J + values.C);
-   const nextIncomeRows = ['J','C'].flatMap(person => suiviIncomeLines(person).map(row => ({person, amount:row.amount, date:row.date, received:row.received})));
-   const nextExpenseRows = ['J','C'].flatMap(person => suiviDetailRows(SUIVI_BUDGET_GROUPS, person).map(row => ({person, amount:row.amount, date:row.date, paid:row.paid})));
+   const nextIncomeRows = ['J','C'].flatMap(person => suiviIncomeLines(person).map(row => ({person, amount:row.amount, date:row.date, fallbackDay:Number(String(row.date||'').slice(8,10))||undefined, name:row.income?.name, income:row.income, received:row.received})));
+   const nextExpenseRows = ['J','C'].flatMap(person => suiviDetailRows(SUIVI_BUDGET_GROUPS, person).map(row => ({person, amount:row.amount, date:row.date, fallbackDay:Number(String(row.date||'').slice(8,10))||undefined, name:row.name, paid:row.paid})));
    suiviDailyCurveMarkup(buildSuiviDailyCurve(monthKey, nextIncomeRows, nextExpenseRows, values), monthKey);
   }); });
   card.querySelector('[data-suivi-opening-total]').textContent = eur(opening.J + opening.C);
@@ -174,7 +310,7 @@ function mountSuiviMonthlyCurve() {
  }
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = {buildSuiviDailyCurve, suiviDailyCurveDay, suiviCurveNearestPoint, suiviCurveFutureStartDay, suiviCurveDefaultDay, suiviCurveSeriesKeys, suiviCurveNoteText, suiviCurveOpeningBalances};
+if (typeof module !== 'undefined' && module.exports) module.exports = {buildSuiviDailyCurve, suiviCurveOperations, suiviCurveOperationStatusClass, suiviCurveOperationMatchesDate, suiviCurveVisibleOperations, suiviCurveListMode, suiviCurveSetListMode, suiviCurveForecastDate, suiviDailyCurveDay, suiviCurveNearestPoint, suiviCurveFutureStartDay, suiviCurveDefaultDay, suiviCurveSeriesKeys, suiviCurveNoteText, suiviCurveOpeningBalances, suiviCurveOperationsMarkup, suiviCurveFormatOperationAmount};
 if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
  const view = document.getElementById('view');
  if (view) {
