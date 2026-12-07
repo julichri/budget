@@ -38,10 +38,34 @@ function buildSuiviDailyCurve(k, incomeRows, expenseRows, openingBalances = {J:0
 }
 
 // Maps an SVG x-coordinate to the nearest date's end-of-day balances.
+// The cutoff is based only on the calendar date, never on payment status.
+// A segment is dotted when it starts on the current day or later; this makes
+// the link from today to tomorrow dotted while today's balance stays solid.
+function suiviCurveFutureStartDay(month, now = new Date()) {
+ const [year, monthNumber] = month.split('-').map(Number);
+ const days = new Date(year, monthNumber, 0).getDate();
+ const currentYear = now.getFullYear(), currentMonth = now.getMonth() + 1;
+ if (year < currentYear || (year === currentYear && monthNumber < currentMonth)) return days + 1;
+ if (year > currentYear || (year === currentYear && monthNumber > currentMonth)) return 1;
+ return Math.max(1, Math.min(days, now.getDate()));
+}
+
+function suiviCurveDefaultDay(month, days, now = new Date()) {
+ const [year, monthNumber] = month.split('-').map(Number);
+ if (year === now.getFullYear() && monthNumber === now.getMonth() + 1) return Math.max(1, Math.min(days, now.getDate()));
+ return days;
+}
+
+function suiviCurveNoteText(point, month) {
+ const date = `${String(point.day).padStart(2,'0')}/${String(month.split('-')[1]).padStart(2,'0')}/${month.slice(0,4)}`;
+ const money = new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
+ return `Au ${date} : Julien ${money.format(point.julien)} · Carla ${money.format(point.carla)} · Total ${money.format(point.total)}.`;
+}
+
 function suiviCurveNearestPoint(model, svgX, plotLeft = 62, plotWidth = 743) {
  if (!model || !model.points || !model.points.length) return null;
  const firstDayX = plotLeft;
- const lastDayX = plotLeft + plotWidth * (model.days - 1) / model.days;
+ const lastDayX = plotLeft + plotWidth;
  const ratio = Math.max(0, Math.min(1, (Number(svgX) - firstDayX) / (lastDayX - firstDayX || 1)));
  const index = Math.round(ratio * Math.max(0, model.days - 1));
  return {index, point:model.points[index]};
@@ -49,7 +73,7 @@ function suiviCurveNearestPoint(model, svgX, plotLeft = 62, plotWidth = 743) {
 
 function suiviDailyCurveMarkup(model, k) {
  const root = document.querySelector('[data-suivi-monthly-curve]'); if (!root) return;
- const {days, points, upcoming, opening} = model, W = 820, H = 300, L = 62, R = 15, T = 20, B = 39;
+ const {days, points, opening} = model, W = 820, H = 300, L = 62, R = 15, T = 20, B = 39;
  const innerW = W - L - R, innerH = H - T - B;
  const values = [...points.flatMap(point => [point.julien, point.carla, point.total]), opening.julien, opening.carla, opening.total];
  const low = Math.min(0, ...values), high = Math.max(1, ...values);
@@ -57,29 +81,30 @@ function suiviDailyCurveMarkup(model, k) {
  const x = day => L + (day - 1) * innerW / Math.max(1, days - 1);
  const y = value => T + (max - value) / (max - min) * innerH;
  const fmt = new Intl.NumberFormat('fr-FR', {maximumFractionDigits:0});
+ const futureStartDay = suiviCurveFutureStartDay(k);
  const line = (key, cls) => {
-  const paths = []; let start = 1;
-  while (start <= days) {
-   const isUpcoming = !!upcoming[key][start]; let end = start;
-   while (end < days && !!upcoming[key][end + 1] === isUpcoming) end++;
-   const previous = start === 1 ? opening[key] : points[start - 2][key];
-   const commands = start === 1
-    ? [`M${x(1).toFixed(1)},${y(points[0][key]).toFixed(1)}`]
-    : [`M${x(start - 1).toFixed(1)},${y(previous).toFixed(1)}`];
-   for (let day = start === 1 ? 2 : start; day <= end; day++) commands.push(`L${x(day).toFixed(1)},${y(points[day - 1][key]).toFixed(1)}`);
+  const paths = []; let startDay = 1;
+  while (startDay < days) {
+   const isUpcoming = startDay >= futureStartDay; let endDay = startDay;
+   while (endDay + 1 < days && (endDay + 1 >= futureStartDay) === isUpcoming) endDay++;
+   const commands = [`M${x(startDay).toFixed(1)},${y(points[startDay - 1][key]).toFixed(1)}`];
+   for (let day = startDay + 1; day <= endDay + 1; day++) commands.push(`L${x(day).toFixed(1)},${y(points[day - 1][key]).toFixed(1)}`);
    paths.push(`<path class="suivi-curve-line ${cls}${isUpcoming?' upcoming':''}" d="${commands.join(' ')}"/>`);
-   start = end + 1;
+   startDay = endDay + 1;
   }
+  // A one-day month has no segment, but retain a visible balance marker as a path.
+  if (days === 1) paths.push(`<path class="suivi-curve-line ${cls}${futureStartDay <= 1?' upcoming':''}" d="M${x(1).toFixed(1)},${y(points[0][key]).toFixed(1)}"/>`);
   return paths.join('');
  };
  const ticks = [min, (min + max) / 2, max];
  const xTicks = [1, Math.ceil(days / 4), Math.ceil(days / 2), Math.ceil(days * 3 / 4), days].filter((day, index, all) => all.indexOf(day) === index);
- const latest = points[points.length - 1];
- root.innerHTML = `<div class="suivi-curve-chart-wrap"><svg class="suivi-curve-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Simulation du solde des comptes du 1er au ${days} ${esc(monthName(k))}"><g>${ticks.map(value => `<line class="suivi-curve-grid" x1="${L}" x2="${W-R}" y1="${y(value)}" y2="${y(value)}"/><text class="suivi-curve-axis" x="${L-8}" y="${y(value)+4}" text-anchor="end">${esc(fmt.format(value))} €</text>`).join('')}${xTicks.map(day => `<text class="suivi-curve-axis" x="${x(day)}" y="${H-12}" text-anchor="middle">${day}</text>`).join('')}${line('julien','julien')}${line('carla','carla')}${line('total','total')}</g><line class="suivi-curve-crosshair" x1="${L}" x2="${L}" y1="${T}" y2="${H-B}" hidden/><circle class="suivi-curve-marker julien" r="4" hidden/><circle class="suivi-curve-marker carla" r="4" hidden/><circle class="suivi-curve-marker total" r="4" hidden/><rect class="suivi-curve-hitarea" x="${L}" y="${T}" width="${innerW}" height="${innerH}"/></svg><div class="suivi-curve-tooltip" role="status" aria-live="polite" hidden></div></div><div class="suivi-curve-legend"><span><i class="julien"></i>Julien</span><span><i class="carla"></i>Carla</span><span><i class="total"></i>Total</span></div><p class="suivi-curve-note">Au ${days} : Julien ${eur(latest.julien)} · Carla ${eur(latest.carla)} · Total ${eur(latest.total)}.</p>`;
- const svg = root.querySelector('.suivi-curve-chart'), wrap = root.querySelector('.suivi-curve-chart-wrap');
- const crosshair = svg.querySelector('.suivi-curve-crosshair'), tooltip = wrap.querySelector('.suivi-curve-tooltip');
+ const defaultPoint = points[suiviCurveDefaultDay(k, days) - 1];
+ root.innerHTML = `<div class="suivi-curve-chart-wrap"><svg class="suivi-curve-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Simulation du solde des comptes du 1er au ${days} ${esc(monthName(k))}"><g>${ticks.map(value => `<line class="suivi-curve-grid" x1="${L}" x2="${W-R}" y1="${y(value)}" y2="${y(value)}"/><text class="suivi-curve-axis" x="${L-8}" y="${y(value)+4}" text-anchor="end">${esc(fmt.format(value))} €</text>`).join('')}${xTicks.map(day => `<text class="suivi-curve-axis" x="${x(day)}" y="${H-12}" text-anchor="middle">${day}</text>`).join('')}${line('julien','julien')}${line('carla','carla')}${line('total','total')}</g><line class="suivi-curve-crosshair" x1="${L}" x2="${L}" y1="${T}" y2="${H-B}" hidden/><circle class="suivi-curve-marker julien" r="4" hidden/><circle class="suivi-curve-marker carla" r="4" hidden/><circle class="suivi-curve-marker total" r="4" hidden/><rect class="suivi-curve-hitarea" x="${L}" y="${T}" width="${innerW}" height="${innerH}"/></svg></div><div class="suivi-curve-legend"><span><i class="julien"></i>Julien</span><span><i class="carla"></i>Carla</span><span><i class="total"></i>Total</span></div><p class="suivi-curve-note" role="status" aria-live="polite">${esc(suiviCurveNoteText(defaultPoint, k))}</p>`;
+ const svg = root.querySelector('.suivi-curve-chart');
+ const crosshair = svg.querySelector('.suivi-curve-crosshair'), note = root.querySelector('.suivi-curve-note');
+ const defaultNote = suiviCurveNoteText(defaultPoint, k);
  const markers = ['julien','carla','total'].map(key => svg.querySelector(`.suivi-curve-marker.${key}`));
- const hide = () => { crosshair.setAttribute('hidden',''); markers.forEach(marker => marker.setAttribute('hidden','')); tooltip.hidden = true; };
+ const hide = () => { crosshair.setAttribute('hidden',''); markers.forEach(marker => marker.setAttribute('hidden','')); note.textContent = defaultNote; };
  const show = event => {
   const matrix = svg.getScreenCTM(); let svgX;
   if (matrix && svg.createSVGPoint) { const p = svg.createSVGPoint(); p.x = event.clientX; p.y = event.clientY; svgX = p.matrixTransform(matrix.inverse()).x; }
@@ -88,15 +113,9 @@ function suiviDailyCurveMarkup(model, k) {
   const point = selected.point, px = x(point.day), coordinates = [point.julien, point.carla, point.total];
   crosshair.setAttribute('x1',px); crosshair.setAttribute('x2',px); crosshair.removeAttribute('hidden');
   markers.forEach((marker,index) => { marker.setAttribute('cx',px); marker.setAttribute('cy',y(coordinates[index])); marker.removeAttribute('hidden'); });
-  const date = `${String(point.day).padStart(2,'0')}/${String(k.split('-')[1]).padStart(2,'0')}/${k.slice(0,4)}`;
-  const money = new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
-  tooltip.textContent = `${date} · Julien ${money.format(point.julien)} · Carla ${money.format(point.carla)} · Total ${money.format(point.total)}`;
-  const wrapRect = wrap.getBoundingClientRect(), svgRect = svg.getBoundingClientRect();
-  const screenPoint = svg.createSVGPoint ? svg.createSVGPoint() : null;
-  let left = screenPoint && matrix ? (screenPoint.x=px,screenPoint.y=T,screenPoint.matrixTransform(matrix)).x-wrapRect.left : (px/W*svgRect.width+svgRect.left-wrapRect.left);
-  left = Math.max(8,Math.min(wrapRect.width-8,left)); tooltip.style.left = `${left}px`; tooltip.hidden = false;
+  note.textContent = suiviCurveNoteText(point, k);
  };
- svg.addEventListener('pointermove',show); svg.addEventListener('pointerleave',event => { if (event.pointerType !== 'touch') hide(); }); svg.addEventListener('pointercancel',hide); svg.addEventListener('touchend',hide,{passive:true}); svg.addEventListener('touchcancel',hide,{passive:true});
+ svg.addEventListener('pointermove',show); svg.addEventListener('pointerleave',hide); svg.addEventListener('pointercancel',hide); svg.addEventListener('touchend',hide,{passive:true}); svg.addEventListener('touchcancel',hide,{passive:true});
 }
 
 function suiviCurveOpeningBalances(k) {
@@ -140,7 +159,7 @@ function mountSuiviMonthlyCurve() {
  }
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = {buildSuiviDailyCurve, suiviDailyCurveDay, suiviCurveNearestPoint, suiviCurveOpeningBalances};
+if (typeof module !== 'undefined' && module.exports) module.exports = {buildSuiviDailyCurve, suiviDailyCurveDay, suiviCurveNearestPoint, suiviCurveFutureStartDay, suiviCurveDefaultDay, suiviCurveNoteText, suiviCurveOpeningBalances};
 if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
  const view = document.getElementById('view');
  if (view) {
