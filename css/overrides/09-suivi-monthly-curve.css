@@ -3,17 +3,14 @@
 .suivi-monthly-curve .suivi-card-title h2{font-size:18px}
 .suivi-monthly-curve .suivi-curve-period{color:var(--muted);font-size:10px}
 .suivi-curve-chart-wrap{width:100%;min-width:0;overflow:hidden}
-.suivi-curve-chart{display:block;width:100%;height:250px;overflow:visible}
+.suivi-curve-chart{display:block;width:100%;height:270px;overflow:visible}
 .suivi-curve-grid{stroke:#ffffff16;stroke-width:1}
 .suivi-curve-axis{fill:var(--muted);font-size:10px;font-family:inherit}
-.suivi-curve-line{fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-.suivi-curve-line.income{stroke:#38bdf8}
-.suivi-curve-line.expense{stroke:#f472b6}
-.suivi-curve-dot.income{fill:#38bdf8;stroke:#17201e;stroke-width:1.5}
-.suivi-curve-dot.expense{fill:#f472b6;stroke:#17201e;stroke-width:1.5}
-.suivi-curve-legend{display:flex;flex-wrap:wrap;gap:14px;margin:6px 3px 0;color:var(--muted);font-size:11px;font-weight:700}
-.suivi-curve-legend span{display:inline-flex;align-items:center;gap:6px}
-.suivi-curve-legend i{display:inline-block;width:17px;height:3px;border-radius:3px;background:#38bdf8}
-.suivi-curve-legend i.expense{background:#f472b6}
+.suivi-curve-line{fill:none;stroke-width:2.7;stroke-linecap:round;stroke-linejoin:round}
+.suivi-curve-line.income{stroke:#38bdf8}.suivi-curve-line.expense{stroke:#f472b6}.suivi-curve-line.net{stroke:#fbbf24;stroke-width:3}
+.suivi-curve-line.forecast{stroke-dasharray:7 5;opacity:.72}
+.suivi-curve-dot{stroke:#17201e;stroke-width:1.4;fill:#38bdf8}.suivi-curve-dot.forecast{fill:#17201e;stroke:#38bdf8}
+.suivi-curve-legend{display:flex;flex-wrap:wrap;gap:10px 14px;margin:6px 3px 0;color:var(--muted);font-size:11px;font-weight:700}
+.suivi-curve-legend span{display:inline-flex;align-items:center;gap:6px}.suivi-curve-legend i{display:inline-block;width:17px;height:3px;border-radius:3px;background:#38bdf8}.suivi-curve-legend i.expense{background:#f472b6}.suivi-curve-legend i.net{background:#fbbf24}.suivi-curve-legend i.forecast{height:0;border-top:2px dashed currentColor;background:none;color:#38bdf8}.suivi-curve-legend i.expense.forecast{color:#f472b6}
 .suivi-curve-note,.suivi-curve-empty{margin:9px 2px 0;color:var(--muted);font-size:11px;line-height:1.45}
-@media(max-width:420px){.suivi-monthly-curve{padding:13px 9px 10px}.suivi-curve-chart{height:220px}.suivi-curve-axis{font-size:9px}.suivi-curve-legend{font-size:10px;gap:10px}}
+@media(max-width:420px){.suivi-monthly-curve{padding:13px 9px 10px}.suivi-curve-chart{height:235px}.suivi-curve-axis{font-size:9px}.suivi-curve-legend{font-size:10px;gap:8px 10px}}
