@@ -56,10 +56,17 @@ function suiviCurveDefaultDay(month, days, now = new Date()) {
  return days;
 }
 
-function suiviCurveNoteText(point, month) {
+function suiviCurveSeriesKeys(filter = 'Tout') {
+ if (filter === 'J') return ['julien'];
+ if (filter === 'C') return ['carla'];
+ return ['julien', 'carla', 'total'];
+}
+
+function suiviCurveNoteText(point, month, filter = 'Tout') {
  const date = `${String(point.day).padStart(2,'0')}/${String(month.split('-')[1]).padStart(2,'0')}/${month.slice(0,4)}`;
  const money = new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
- return `Au ${date} : Julien ${money.format(point.julien)} · Carla ${money.format(point.carla)} · Total ${money.format(point.total)}.`;
+ const labels = {julien:'Julien', carla:'Carla', total:'Total'};
+ return `Au ${date} : ${suiviCurveSeriesKeys(filter).map(key => `${labels[key]} ${money.format(point[key])}`).join(' · ')}.`;
 }
 
 function suiviCurveNearestPoint(model, svgX, plotLeft = 62, plotWidth = 743) {
@@ -75,7 +82,11 @@ function suiviDailyCurveMarkup(model, k) {
  const root = document.querySelector('[data-suivi-monthly-curve]'); if (!root) return;
  const {days, points, opening} = model, W = 820, H = 300, L = 62, R = 15, T = 20, B = 39;
  const innerW = W - L - R, innerH = H - T - B;
- const values = [...points.flatMap(point => [point.julien, point.carla, point.total]), opening.julien, opening.carla, opening.total];
+ const filter = typeof suiviPersonFilter === 'undefined' ? 'Tout' : suiviPersonFilter;
+ const keys = suiviCurveSeriesKeys(filter);
+ const labels = {julien:'Julien', carla:'Carla', total:'Total'};
+ const classes = {julien:'julien', carla:'carla', total:'total'};
+ const values = [...points.flatMap(point => keys.map(key => point[key])), ...keys.map(key => opening[key])];
  const low = Math.min(0, ...values), high = Math.max(1, ...values);
  const pad = Math.max(1, (high - low) * .1), min = low - pad, max = high + pad;
  const x = day => L + (day - 1) * innerW / Math.max(1, days - 1);
@@ -99,21 +110,25 @@ function suiviDailyCurveMarkup(model, k) {
  const ticks = [min, (min + max) / 2, max];
  const xTicks = [1, Math.ceil(days / 4), Math.ceil(days / 2), Math.ceil(days * 3 / 4), days].filter((day, index, all) => all.indexOf(day) === index);
  const defaultPoint = points[suiviCurveDefaultDay(k, days) - 1];
- root.innerHTML = `<div class="suivi-curve-chart-wrap"><svg class="suivi-curve-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Simulation du solde des comptes du 1er au ${days} ${esc(monthName(k))}"><g>${ticks.map(value => `<line class="suivi-curve-grid" x1="${L}" x2="${W-R}" y1="${y(value)}" y2="${y(value)}"/><text class="suivi-curve-axis" x="${L-8}" y="${y(value)+4}" text-anchor="end">${esc(fmt.format(value))} €</text>`).join('')}${xTicks.map(day => `<text class="suivi-curve-axis" x="${x(day)}" y="${H-12}" text-anchor="middle">${day}</text>`).join('')}${line('julien','julien')}${line('carla','carla')}${line('total','total')}</g><line class="suivi-curve-crosshair" x1="${L}" x2="${L}" y1="${T}" y2="${H-B}" hidden/><circle class="suivi-curve-marker julien" r="4" hidden/><circle class="suivi-curve-marker carla" r="4" hidden/><circle class="suivi-curve-marker total" r="4" hidden/><rect class="suivi-curve-hitarea" x="${L}" y="${T}" width="${innerW}" height="${innerH}"/></svg></div><div class="suivi-curve-legend"><span><i class="julien"></i>Julien</span><span><i class="carla"></i>Carla</span><span><i class="total"></i>Total</span></div><p class="suivi-curve-note" role="status" aria-live="polite">${esc(suiviCurveNoteText(defaultPoint, k))}</p>`;
+ const money = new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
+ const legend = keys.map(key => `<span class="suivi-curve-series ${classes[key]}"><i class="${classes[key]}"></i>${labels[key]}</span>`).join('');
+ const summary = point => keys.map(key => `<span class="suivi-curve-value ${classes[key]}"><b>${labels[key]}</b><strong>${esc(money.format(point[key]))}</strong></span>`).join('');
+ root.innerHTML = `<div class="suivi-curve-chart-wrap"><svg class="suivi-curve-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Simulation du solde des comptes du 1er au ${days} ${esc(monthName(k))}"><g>${ticks.map(value => `<line class="suivi-curve-grid" x1="${L}" x2="${W-R}" y1="${y(value)}" y2="${y(value)}"/><text class="suivi-curve-axis" x="${L-8}" y="${y(value)+4}" text-anchor="end">${esc(fmt.format(value))} €</text>`).join('')}<line class="suivi-curve-zero" x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}"/>${xTicks.map(day => `<text class="suivi-curve-axis" x="${x(day)}" y="${H-12}" text-anchor="middle">${day}</text>`).join('')}${keys.map(key => line(key,classes[key])).join('')}</g><line class="suivi-curve-crosshair" x1="${L}" x2="${L}" y1="${T}" y2="${H-B}" hidden/>${keys.map(key => `<circle class="suivi-curve-marker ${classes[key]}" data-curve-marker="${key}" r="4" hidden/>`).join('')}<rect class="suivi-curve-hitarea" x="${L}" y="${T}" width="${innerW}" height="${innerH}"/></svg></div><div class="suivi-curve-legend">${legend}</div><div class="suivi-curve-values" aria-live="polite">${summary(defaultPoint)}</div><p class="suivi-curve-note" role="status" aria-live="polite">${esc(suiviCurveNoteText(defaultPoint, k, filter))}</p>`;
  const svg = root.querySelector('.suivi-curve-chart');
  const crosshair = svg.querySelector('.suivi-curve-crosshair'), note = root.querySelector('.suivi-curve-note');
- const defaultNote = suiviCurveNoteText(defaultPoint, k);
- const markers = ['julien','carla','total'].map(key => svg.querySelector(`.suivi-curve-marker.${key}`));
- const hide = () => { crosshair.setAttribute('hidden',''); markers.forEach(marker => marker.setAttribute('hidden','')); note.textContent = defaultNote; };
+ const valuesRoot = root.querySelector('.suivi-curve-values');
+ const defaultNote = suiviCurveNoteText(defaultPoint, k, filter);
+ const markers = keys.map(key => svg.querySelector(`[data-curve-marker="${key}"]`));
+ const hide = () => { crosshair.setAttribute('hidden',''); markers.forEach(marker => marker.setAttribute('hidden','')); note.textContent = defaultNote; valuesRoot.innerHTML = summary(defaultPoint); };
  const show = event => {
   const matrix = svg.getScreenCTM(); let svgX;
   if (matrix && svg.createSVGPoint) { const p = svg.createSVGPoint(); p.x = event.clientX; p.y = event.clientY; svgX = p.matrixTransform(matrix.inverse()).x; }
   else { const rect = svg.getBoundingClientRect(); svgX = (event.clientX - rect.left) / rect.width * W; }
   const selected = suiviCurveNearestPoint(model, svgX, L, innerW); if (!selected) return;
-  const point = selected.point, px = x(point.day), coordinates = [point.julien, point.carla, point.total];
+  const point = selected.point, px = x(point.day);
   crosshair.setAttribute('x1',px); crosshair.setAttribute('x2',px); crosshair.removeAttribute('hidden');
-  markers.forEach((marker,index) => { marker.setAttribute('cx',px); marker.setAttribute('cy',y(coordinates[index])); marker.removeAttribute('hidden'); });
-  note.textContent = suiviCurveNoteText(point, k);
+  markers.forEach((marker,index) => { marker.setAttribute('cx',px); marker.setAttribute('cy',y(point[keys[index]])); marker.removeAttribute('hidden'); });
+  note.textContent = suiviCurveNoteText(point, k, filter); valuesRoot.innerHTML = summary(point);
  };
  svg.addEventListener('pointermove',show); svg.addEventListener('pointerleave',hide); svg.addEventListener('pointercancel',hide); svg.addEventListener('touchend',hide,{passive:true}); svg.addEventListener('touchcancel',hide,{passive:true});
 }
@@ -129,7 +144,7 @@ function suiviCurveOpeningBalances(k) {
 }
 
 function mountSuiviMonthlyCurve() {
- const view = document.getElementById('view'), layout = view?.querySelector('.suivi-balance-layout');
+ const view = document.getElementById('view'), layout = view?.querySelector('.suivi-card');
  if (!layout || view.querySelector('[data-suivi-monthly-curve]')) return;
  const card = document.createElement('article'); card.className = 'card suivi-monthly-curve';
  card.innerHTML = '<div class="suivi-card-title"><div><div class="label">Simulation de solde · mois sélectionné</div><h2>Solde bancaire, jour par jour</h2></div><span class="suivi-curve-period">Du 1er au dernier jour</span></div><div class="suivi-curve-openings"><label>Solde initial Julien (€)<input type="number" step="0.01" inputmode="decimal" data-suivi-opening="J" aria-label="Solde de départ Julien"></label><label>Solde initial Carla (€)<input type="number" step="0.01" inputmode="decimal" data-suivi-opening="C" aria-label="Solde de départ Carla"></label><span>Total initial <strong data-suivi-opening-total></strong></span></div><div data-suivi-monthly-curve aria-live="polite"><div class="suivi-curve-empty">Chargement de la courbe…</div></div>';
@@ -159,7 +174,7 @@ function mountSuiviMonthlyCurve() {
  }
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = {buildSuiviDailyCurve, suiviDailyCurveDay, suiviCurveNearestPoint, suiviCurveFutureStartDay, suiviCurveDefaultDay, suiviCurveNoteText, suiviCurveOpeningBalances};
+if (typeof module !== 'undefined' && module.exports) module.exports = {buildSuiviDailyCurve, suiviDailyCurveDay, suiviCurveNearestPoint, suiviCurveFutureStartDay, suiviCurveDefaultDay, suiviCurveSeriesKeys, suiviCurveNoteText, suiviCurveOpeningBalances};
 if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
  const view = document.getElementById('view');
  if (view) {
