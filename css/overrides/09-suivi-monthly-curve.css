@@ -10,6 +10,16 @@
 .suivi-curve-line.julien{stroke:#38bdf8}
 .suivi-curve-line.carla{stroke:#f472b6}
 .suivi-curve-line.total{stroke:#fbbf24;stroke-width:3.2}
+.suivi-curve-line.upcoming{stroke-dasharray:7 5}
+.suivi-curve-hitarea{fill:transparent;pointer-events:all;touch-action:pan-y;cursor:crosshair}
+.suivi-curve-crosshair{stroke:#ffffffaa;stroke-width:1;stroke-dasharray:3 4;pointer-events:none}
+.suivi-curve-marker{stroke:#17201e;stroke-width:2;pointer-events:none}
+.suivi-curve-marker.julien{fill:#38bdf8}
+.suivi-curve-marker.carla{fill:#f472b6}
+.suivi-curve-marker.total{fill:#fbbf24}
+.suivi-curve-tooltip{position:absolute;z-index:2;top:8px;max-width:calc(100% - 16px);padding:7px 9px;border:1px solid #ffffff24;border-radius:9px;background:#111b19;color:#f3f4f6;font-size:11px;line-height:1.4;white-space:normal;pointer-events:none;transform:translateX(-50%);box-shadow:0 5px 16px #0005}
+.suivi-curve-tooltip[hidden]{display:none}
+.suivi-curve-chart-wrap{position:relative}
 .suivi-curve-legend{display:flex;flex-wrap:wrap;gap:10px 14px;margin:6px 3px 0;color:var(--muted);font-size:11px;font-weight:700}
 .suivi-curve-legend span{display:inline-flex;align-items:center;gap:6px}
 .suivi-curve-legend i{display:inline-block;width:17px;height:3px;border-radius:3px;background:#38bdf8}
