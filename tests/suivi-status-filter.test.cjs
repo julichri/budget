@@ -17,6 +17,9 @@ assert(modal.includes('item.setAttribute(\'aria-pressed\',String(active))'), 'ar
 assert(modal.includes('data-suivi-status="${row.paid?\'paid\':\'unpaid\'}"'), 'Rows carry paid/unpaid status');
 assert(modal.includes("row.hidden=status!=='all'&&row.dataset.suiviStatus!==status"), 'Filter toggles only row visibility');
 assert(modal.includes('suivi-detail-total'), 'Totals remain independently rendered outside the filtered list');
+assert(modal.includes('const sortedRows=suiviSortByTitle(rows)'), 'Suivi expense lines are sorted alphabetically');
+assert(modal.includes('combined=suiviSortByTitle([...sortedRows,...debtRows.map'), 'normal and orange lines use one alphabetical list');
+assert(modal.includes("root.querySelectorAll('[data-suivi-status]')"), 'status filters hide/show rows without changing sort order');
 const suiviCss = fs.readFileSync(path.join(__dirname, '../css/overrides/08-suivi.css'), 'utf8');
 for (const [status, color] of [['paid', '#193c2a'], ['unpaid', '#45251f'], ['all', '#38bdf8']]) {
   assert(suiviCss.includes(`.person-segment.selected.${status}`), `${status} active filter has a dedicated visual style`);

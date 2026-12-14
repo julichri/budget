@@ -1,0 +1,28 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const root = path.join(__dirname, '..');
+const calc = fs.readFileSync(path.join(root, 'js/core/expense-calculations.js'), 'utf8');
+const render = fs.readFileSync(path.join(root, 'js/views/render.js'), 'utf8');
+const month = '2026-12';
+const expense = {id:'advance',name:'Facture eau',amount:100,owner:'Commun',settlementMode:'avance',shareMode:'custom',shareJulien:50,payer:'J',mode:'Unique',paidMonths:{[month]:true},day:8,category:'Logement',type:'ESS'};
+const data={expenses:[expense],reimbursements:{[month]:[]}};
+const context=vm.createContext({data,monthKey:month,ratio:()=>0.5,SUIVI_BUDGET_GROUPS:[{id:'essential',label:'Essentiels',type:'ESS'},{id:'leisure',label:'Loisirs',type:'L'},{id:'savings',label:'Épargne',type:'EP'}],SUIVI_CATEGORY_GROUPS:{ESS:['Logement'],L:[],EP:[]},housingSplit:()=>({owed:0}),suiviCategoryGroup:e=>e.type||'ESS',effectiveExpenseDay:()=>8,paidDateFor:()=>`${month}-08`,dateKey:x=>String(x||'').slice(0,10),paidEntries:e=>[{amount:100,payer:'J',day:8}],isPaid:()=>true,isParts:()=>false,isCouple:e=>e.owner==='Commun',shares:e=>[50,50],expenseItemsForMonth:()=>data.expenses,paidPartnerDebtCents:(e,k,amt,payer)=>Math.round(amt*50),paidByPerson:()=>({J:100,C:0}),paymentsFor:()=>[],activeIncomeInMonth:()=>false,settlement(k){const r=data.reimbursements[k]||[],details=[{id:'advance',name:expense.name,category:'Logement',gross:100,amount:50,payer:'J'}];for(const x of r)details.push({id:x.id,name:'Remboursement',from:x.from,to:x.to,amount:x.from==='C'?-x.amount:x.amount,reimbursement:true});return {net:details.reduce((n,x)=>n+x.amount,0),details}}});
+vm.runInContext(calc.slice(calc.indexOf('function isHousingAdjustment('),calc.indexOf('\nfunction accountOperationsForMonth')),context);
+// Replace settlement with production-like fixture: source spending is 50% of a common expense.
+context.settlement=(k)=>({net:data.reimbursements[k].reduce((n,x)=>n+(x.from==='C'?-x.amount:x.amount),50),details:[{id:'advance',name:expense.name,category:'Logement',gross:100,amount:50,payer:'J'},...data.reimbursements[k].map(x=>({id:x.id,name:'Remboursement',from:x.from,to:x.to,amount:x.from==='C'?-x.amount:x.amount,reimbursement:true}))]});
+const start=render.indexOf('function suiviPartnerDebtBreakdown('),end=render.indexOf('\nfunction suiviHousingAdjustmentRow',start);
+vm.runInContext(render.slice(start,end),context);
+let result=context.suiviPartnerDebtBreakdown(month);
+assert.equal(result.creditors.J.outstanding,50,'unreimbursed advance remains on orange/debt indicator');
+const itemId=`advance|${month}|paid:0:8:100|J`;
+data.reimbursements[month].push({id:'linked',amount:50,from:'C',to:'J',itemIds:[itemId]});
+result=context.suiviPartnerDebtBreakdown(month);
+assert.equal(result.creditors.J.outstanding,0,'recorded item id removes corresponding orange amount');
+assert.equal(result.detailRows[0].reimbursed,50,'selected source is attributed to its exact source line');
+data.reimbursements[month][0].reimbursedMonths={[month]:false};data.reimbursements[month].pop();
+result=context.suiviPartnerDebtBreakdown(month);
+assert.equal(result.creditors.J.outstanding,50,'cancelled reimbursement restores the orange amount');
+assert(fs.readFileSync(path.join(root,'css/overrides/08-suivi.css'),'utf8').includes('.suivi-progress-segment.debt{background:#f97316}'),'outstanding advance indicator is orange');
+console.log('suivi reimbursement source accounting tests passed');
