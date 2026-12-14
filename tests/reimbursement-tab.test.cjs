@@ -25,7 +25,7 @@ assert.doesNotMatch(home, /data-cancel-reimbursement|data-add-reimbursement/);
 assert.match(home, /data-goto="reimbursements"/);
 assert.match(calculations, /function settlementSourceLines\(/);
 assert.match(calculations, /function reimbursementDueItems\(/);
-assert.match(serviceWorker, /a-deux-budget-reorganise-v65/);
+assert.match(serviceWorker, /a-deux-budget-reorganise-v70/);
 assert.doesNotMatch(render, /reimbursementSourceFilter|reimbursement-source-filter|Tous<\/option>|Non remboursés|Remboursés<\/option>/);
 assert.match(render, /reimbursement-history-details/);
 assert.match(render, /data-cancel-reimbursement/);

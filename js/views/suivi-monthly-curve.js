@@ -1,5 +1,21 @@
 'use strict';
 
+function suiviCurveEnteredBalanceDays(realBalances, month) {
+ const grouped = new Map();
+ for (const [date, balances] of Object.entries(realBalances || {})) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.slice(0, 7) !== month) continue;
+  const [year, monthNumber, day] = date.split('-').map(Number);
+  const parsed = new Date(year, monthNumber - 1, day);
+  if (parsed.getFullYear() !== year || parsed.getMonth() !== monthNumber - 1 || parsed.getDate() !== day) continue;
+  const people = ['J', 'C'].filter(person => {
+   const value = balances?.[person];
+   return value !== null && value !== undefined && String(value).trim() !== '' && Number.isFinite(Number(value));
+  });
+  if (people.length) grouped.set(day, {date, day, people});
+ }
+ return [...grouped.values()].sort((a, b) => a.day - b.day);
+}
+
 function suiviDailyCurveDay(value, month, fallbackDay) {
  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) && String(value).slice(0, 7) === month;
  const candidate = validDate ? Number(String(value).slice(8, 10)) : Number(fallbackDay);
@@ -51,34 +67,29 @@ function buildSuiviDailyCurve(k, incomeRows, expenseRows, openingBalances = {J:0
   add(row, person, -Math.max(0, Number(row.amount) || 0), row.paid === true, row.name || 'Dépense');
  }
  const points = [];
- let julien = Math.round((Number(openingBalances.J) || 0) * 100), carla = Math.round((Number(openingBalances.C) || 0) * 100);
+ const todayKey = typeof dateInputToday === 'function' ? dateInputToday() : `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
  const isCurrentMonth = year === now.getFullYear() && monthNumber === now.getMonth() + 1;
- // In the current month, the entered balances are an end-of-day anchor for today,
- // not a balance at the start of the month. Reconstruct the past backwards and
- // apply only later-dated flows to the future so today's flows are not counted twice.
- const anchorDay = isCurrentMonth ? Math.max(1, Math.min(days, now.getDate())) : 0;
- const opening = {julien:julien / 100, carla:carla / 100, total:(julien + carla) / 100};
- const pointForDay = day => ({day, julien:julien / 100, carla:carla / 100, total:(julien + carla) / 100});
- const byDay = Array(days + 1);
- if (anchorDay) {
-  for (let day = anchorDay; day >= 1; day--) {
-   byDay[day] = pointForDay(day);
-   if (day > 1) { julien -= daily.julien[day]; carla -= daily.carla[day]; }
+ const todayDay = isCurrentMonth ? Math.max(1, Math.min(days, now.getDate())) : 0;
+ const opening = {julien:(Number(openingBalances.J)||0),carla:(Number(openingBalances.C)||0),total:(Number(openingBalances.J)||0)+(Number(openingBalances.C)||0)};
+ const series = {};
+ for (const person of ['J','C']) {
+  const key=person==='J'?'julien':'carla';
+  const saved=typeof data!=='undefined'?Object.keys(data.realBalances||{}).filter(date=>date.startsWith(`${k}-`)&&date<=todayKey&&data.realBalances[date]?.[person]!==null&&data.realBalances[date]?.[person]!==undefined&&Number.isFinite(Number(data.realBalances[date][person]))).sort().map(date=>({day:Number(date.slice(8,10)),value:Math.round(Number(data.realBalances[date][person])*100),date})):[];
+  const anchors=saved.length?saved:(isCurrentMonth?[{day:todayDay,value:Math.round((Number(openingBalances[person])||0)*100),date:todayKey}]:[]);
+  const balances=Array(days+1).fill(null);
+  if(!anchors.length){let running=Math.round((Number(openingBalances[person])||0)*100);for(let day=1;day<=days;day++){running+=Math.round(daily[key][day]);balances[day]=running/100}}
+  else{
+   const first=anchors[0];let running=first.value;
+   for(let day=first.day;day>=1;day--){balances[day]=running/100;if(day>1)running-=Math.round(daily[key][day])}
+   let previous=anchors[0];running=previous.value;
+   for(const anchor of anchors.slice(1)){for(let day=previous.day+1;day<anchor.day;day++){running+=Math.round(daily[key][day]);balances[day]=running/100}balances[anchor.day]=anchor.value/100;running=anchor.value;previous=anchor}
+   for(let day=previous.day+1;day<=days;day++){running+=Math.round(daily[key][day]);balances[day]=running/100}
   }
-  julien = Math.round((Number(openingBalances.J) || 0) * 100);
-  carla = Math.round((Number(openingBalances.C) || 0) * 100);
-  for (let day = anchorDay + 1; day <= days; day++) {
-   julien += daily.julien[day]; carla += daily.carla[day];
-   byDay[day] = pointForDay(day);
-  }
- } else {
-  for (let day = 1; day <= days; day++) {
-   julien += daily.julien[day]; carla += daily.carla[day];
-   byDay[day] = pointForDay(day);
-  }
+  series[key]=balances;
  }
- for (let day = 1; day <= days; day++) points.push(byDay[day]);
- return {days, points, daily, upcoming, opening, anchorDay, events};
+ for(let day=1;day<=days;day++){const julien=series.julien[day],carla=series.carla[day];points.push({day,julien,carla,total:julien===null||carla===null?null:Math.round((julien+carla)*100)/100})}
+ const anchorDay=isCurrentMonth?todayDay:0;
+ return {days, points, daily, upcoming, opening, anchorDay, events, enteredBalanceDays: suiviCurveEnteredBalanceDays(typeof data !== 'undefined' ? data.realBalances : {}, k)};
 }
 
 // Maps an SVG x-coordinate to the nearest date's end-of-day balances.
@@ -201,8 +212,10 @@ function suiviDailyCurveMarkup(model, k) {
  const defaultDate = `${k}-${String(defaultPoint.day).padStart(2,'0')}`;
  const money = new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
  const legend = keys.map(key => `<span class="suivi-curve-series ${classes[key]}"><i class="${classes[key]}"></i>${labels[key]}</span>`).join('');
+ const enteredBalanceLines = (model.enteredBalanceDays || []).flatMap(entry => entry.people.map(person => { const offset = entry.people.length > 1 ? (person === 'J' ? -1.25 : 1.25) : 0; const dateLabel = `${entry.date.slice(8,10)}/${entry.date.slice(5,7)}/${entry.date.slice(0,4)}`; return `<line class="suivi-curve-entered-balance ${person === 'J' ? 'julien' : 'carla'}" x1="${(x(entry.day)+offset).toFixed(2)}" x2="${(x(entry.day)+offset).toFixed(2)}" y1="${T}" y2="${H-B}"><title>Solde saisi · ${person === 'J' ? 'Julien' : 'Carla'} · ${dateLabel}</title></line>`; })).join('');
+ const enteredBalanceLegend = '<span class="suivi-curve-series entered-balance-legend" title="Repère bleu : Julien · rose : Carla"><i class="entered-balance"></i>Solde saisi</span>';
  const summary = point => keys.map(key => `<span class="suivi-curve-value ${classes[key]}"><b>${labels[key]}</b><strong>${esc(money.format(point[key]))}</strong></span>`).join('');
- root.innerHTML = `<div class="suivi-curve-chart-wrap"><svg class="suivi-curve-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Simulation du solde des comptes du 1er au ${days} ${esc(monthName(k))}"><g>${ticks.map(value => `<line class="suivi-curve-grid" x1="${L}" x2="${W-R}" y1="${y(value)}" y2="${y(value)}"/><text class="suivi-curve-axis" x="${L-8}" y="${y(value)+4}" text-anchor="end">${esc(fmt.format(value))} €</text>`).join('')}<line class="suivi-curve-zero" x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}"/>${xTicks.map(day => `<text class="suivi-curve-axis" x="${x(day)}" y="${H-12}" text-anchor="middle">${day}</text>`).join('')}${keys.map(key => line(key,classes[key])).join('')}</g><line class="suivi-curve-crosshair" x1="${L}" x2="${L}" y1="${T}" y2="${H-B}" hidden/>${keys.map(key => `<circle class="suivi-curve-marker ${classes[key]}" data-curve-marker="${key}" r="4" hidden/>`).join('')}<rect class="suivi-curve-hitarea" x="${L}" y="${T}" width="${innerW}" height="${innerH}"/></svg></div><div class="suivi-curve-legend">${legend}</div><div class="suivi-curve-values" aria-live="polite">${summary(defaultPoint)}</div><p class="suivi-curve-note" role="status" aria-live="polite">${esc(suiviCurveNoteText(defaultPoint, k, filter))}</p><button type="button" class="suivi-curve-open-list" data-suivi-curve-open-list>Voir les opérations</button><div class="suivi-curve-modal" data-suivi-curve-modal hidden><div class="suivi-curve-modal-backdrop" data-suivi-curve-close></div><section class="suivi-curve-dialog" role="dialog" aria-modal="true" aria-labelledby="suivi-curve-dialog-title"><header class="suivi-curve-dialog-header"><div><span class="suivi-curve-dialog-kicker">Mouvements du budget</span><h3 id="suivi-curve-dialog-title" data-suivi-curve-dialog-title>Opérations</h3></div><button type="button" class="suivi-curve-dialog-close" data-suivi-curve-close aria-label="Fermer">×</button></header><div class="suivi-curve-list-toolbar"><span class="suivi-curve-list-heading">Afficher</span><button type="button" class="suivi-curve-mode-toggle" data-suivi-curve-mode-toggle aria-pressed="false"><span class="suivi-curve-mode-label">Cette date</span><span class="suivi-curve-switch" aria-hidden="true"><i></i></span><span class="suivi-curve-mode-label">Tout le mois</span></button></div><div class="suivi-curve-modal-content" data-suivi-curve-modal-content></div></section></div>`;
+ root.innerHTML = `<div class="suivi-curve-chart-wrap"><svg class="suivi-curve-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Simulation du solde des comptes du 1er au ${days} ${esc(monthName(k))}"><g>${ticks.map(value => `<line class="suivi-curve-grid" x1="${L}" x2="${W-R}" y1="${y(value)}" y2="${y(value)}"/><text class="suivi-curve-axis" x="${L-8}" y="${y(value)+4}" text-anchor="end">${esc(fmt.format(value))} €</text>`).join('')}<line class="suivi-curve-zero" x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}"/>${xTicks.map(day => `<text class="suivi-curve-axis" x="${x(day)}" y="${H-12}" text-anchor="middle">${day}</text>`).join('')}${keys.map(key => line(key,classes[key])).join('')}${enteredBalanceLines}</g><line class="suivi-curve-crosshair" x1="${L}" x2="${L}" y1="${T}" y2="${H-B}" hidden/>${keys.map(key => `<circle class="suivi-curve-marker ${classes[key]}" data-curve-marker="${key}" r="4" hidden/>`).join('')}<rect class="suivi-curve-hitarea" x="${L}" y="${T}" width="${innerW}" height="${innerH}"/></svg></div><div class="suivi-curve-legend">${legend}${enteredBalanceLegend}</div><div class="suivi-curve-values" aria-live="polite">${summary(defaultPoint)}</div><p class="suivi-curve-note" role="status" aria-live="polite">${esc(suiviCurveNoteText(defaultPoint, k, filter))}</p><button type="button" class="suivi-curve-open-list" data-suivi-curve-open-list>Voir les opérations</button><div class="suivi-curve-modal" data-suivi-curve-modal hidden><div class="suivi-curve-modal-backdrop" data-suivi-curve-close></div><section class="suivi-curve-dialog" role="dialog" aria-modal="true" aria-labelledby="suivi-curve-dialog-title"><header class="suivi-curve-dialog-header"><div><span class="suivi-curve-dialog-kicker">Mouvements du budget</span><h3 id="suivi-curve-dialog-title" data-suivi-curve-dialog-title>Opérations</h3></div><button type="button" class="suivi-curve-dialog-close" data-suivi-curve-close aria-label="Fermer">×</button></header><div class="suivi-curve-list-toolbar"><span class="suivi-curve-list-heading">Afficher</span><button type="button" class="suivi-curve-mode-toggle" data-suivi-curve-mode-toggle aria-pressed="false"><span class="suivi-curve-mode-label">Cette date</span><span class="suivi-curve-switch" aria-hidden="true"><i></i></span><span class="suivi-curve-mode-label">Tout le mois</span></button></div><div class="suivi-curve-modal-content" data-suivi-curve-modal-content></div></section></div>`;
  const svg = root.querySelector('.suivi-curve-chart');
  const crosshair = svg.querySelector('.suivi-curve-crosshair'), note = root.querySelector('.suivi-curve-note');
  const valuesRoot = root.querySelector('.suivi-curve-values');
@@ -267,11 +280,16 @@ function suiviDailyCurveMarkup(model, k) {
 
 function suiviCurveOpeningBalances(k) {
  const key = `budgetSuiviCurveOpening:${k}`;
+ const today = typeof dateInputToday === 'function' ? dateInputToday() : '';
  try {
   const saved = JSON.parse(localStorage.getItem(key) || 'null');
-  if (saved && Number.isFinite(Number(saved.J)) && Number.isFinite(Number(saved.C))) return {J:Number(saved.J), C:Number(saved.C)};
+  const hasSaved = saved && Number.isFinite(Number(saved.J)) && Number.isFinite(Number(saved.C));
+  if (today && typeof latestRealBalanceOnOrBefore === 'function') {
+   const julien = latestRealBalanceOnOrBefore('J', today), carla = latestRealBalanceOnOrBefore('C', today);
+   if (julien || carla) return {J:julien ? julien.value : hasSaved ? Number(saved.J) : 0, C:carla ? carla.value : hasSaved ? Number(saved.C) : 0};
+  }
+  if (hasSaved) return {J:Number(saved.J), C:Number(saved.C)};
  } catch (_) {}
- const today = typeof dateInputToday === 'function' ? dateInputToday() : '';
  if (today && today.slice(0,7) === k && typeof accountEvolutionBalancesAtToday === 'function') {
   const actual = accountEvolutionBalancesAtToday();
   return {J:actual.J === null ? 0 : Number(actual.J) || 0, C:actual.C === null ? 0 : Number(actual.C) || 0};
@@ -284,7 +302,7 @@ function mountSuiviMonthlyCurve() {
  const view = document.getElementById('view'), layout = view?.querySelector('.suivi-card');
  if (!layout || view.querySelector('[data-suivi-monthly-curve]')) return;
  const card = document.createElement('article'); card.className = 'card suivi-monthly-curve';
- card.innerHTML = '<div class="suivi-card-title"><div><div class="label">Simulation de solde · mois sélectionné</div><h2>Solde bancaire, jour par jour</h2></div><span class="suivi-curve-period">Du 1er au dernier jour</span></div><div class="suivi-curve-openings"><label>Solde aujourd’hui Julien (€)<input type="number" step="0.01" inputmode="decimal" data-suivi-opening="J" data-account-balance="J" aria-label="Solde aujourd’hui Julien"></label><label>Solde aujourd’hui Carla (€)<input type="number" step="0.01" inputmode="decimal" data-suivi-opening="C" data-account-balance="C" aria-label="Solde aujourd’hui Carla"></label><span>Total aujourd’hui <strong data-suivi-opening-total></strong></span></div><div data-suivi-monthly-curve aria-live="polite"><div class="suivi-curve-empty">Chargement de la courbe…</div></div>';
+ card.innerHTML = '<div class="suivi-card-title"><div><div class="label">Simulation de solde · mois sélectionné</div><h2>Solde bancaire, jour par jour</h2></div><span class="suivi-curve-period">Du 1er au dernier jour</span></div><div class="suivi-curve-openings"><label>Solde aujourd’hui Julien (€)<div class="suivi-opening-control"><input type="text" step="0.01" inputmode="decimal" data-suivi-opening="J" data-account-balance="J" aria-label="Solde aujourd’hui Julien"><button type="button" class="btn secondary balance-sign-toggle" data-balance-sign="J" aria-label="Changer le signe du solde de Julien">+/−</button></div></label><label>Solde aujourd’hui Carla (€)<div class="suivi-opening-control"><input type="text" step="0.01" inputmode="decimal" data-suivi-opening="C" data-account-balance="C" aria-label="Solde aujourd’hui Carla"><button type="button" class="btn secondary balance-sign-toggle" data-balance-sign="C" aria-label="Changer le signe du solde de Carla">+/−</button></div></label><span>Total aujourd’hui <strong data-suivi-opening-total></strong></span></div><div data-suivi-monthly-curve aria-live="polite"><div class="suivi-curve-empty">Chargement de la courbe…</div></div><section class="suivi-balance-history" aria-labelledby="suiviBalanceHistoryTitle"><div class="suivi-balance-history-head"><div><div class="label">Repères réels enregistrés</div><h3 id="suiviBalanceHistoryTitle">Historique des soldes saisis</h3></div></div><div data-real-balance-history></div></section>';
  layout.insertAdjacentElement('afterend', card);
  try {
   // These are the exact row builders used by “Revenus · mois” and “Total · détail”.
@@ -292,17 +310,34 @@ function mountSuiviMonthlyCurve() {
   const groups = SUIVI_BUDGET_GROUPS;
   const expenseRows = ['J','C'].flatMap(person => suiviDetailRows(groups, person).map(row => ({person, amount:row.amount, date:row.date, fallbackDay:Number(String(row.date||'').slice(8,10))||undefined, name:row.name, paid:row.paid})));
   const opening = suiviCurveOpeningBalances(monthKey);
+  const historyRoot = card.querySelector('[data-real-balance-history]');
+  const historyMarkup = () => { const entries = typeof realBalanceHistory === 'function' ? realBalanceHistory() : []; return entries.length ? `<div class="suivi-balance-history-list">${entries.map(entry => { const personName = entry.person === 'J' ? 'Julien' : 'Carla', cls = entry.person === 'J' ? 'julien' : 'carla'; return `<article class="suivi-balance-history-row ${cls}" data-real-balance-row data-date="${esc(entry.date)}" data-person="${entry.person}"><div class="suivi-balance-history-person">${personName}</div><time datetime="${esc(entry.date)}">${esc(entry.date.slice(8,10))}/${esc(entry.date.slice(5,7))}/${esc(entry.date.slice(0,4))}</time><strong>${eur(entry.value)}</strong><div class="suivi-balance-history-edit"><label>Date<input type="date" data-real-balance-date value="${esc(entry.date)}"></label><label>Montant (€)<input type="text" inputmode="decimal" data-real-balance-amount value="${esc(entry.value)}" aria-label="Montant ${personName} ${esc(entry.date)}"></label><button type="button" class="btn secondary" data-save-real-balance>Enregistrer</button><button type="button" class="danger" data-delete-real-balance>Supprimer</button></div></article>`; }).join('')}</div>` : '<div class="suivi-balance-history-empty">Aucun solde réel saisi.</div>'; };
+  const renderHistory = () => { if (historyRoot) historyRoot.innerHTML = historyMarkup(); };
+  const refreshCurve = () => { const values={}; card.querySelectorAll('[data-suivi-opening]').forEach(field=>{const n=typeof parseSignedBalance==='function'?parseSignedBalance(field.value):Number(field.value);values[field.dataset.suiviOpening]=n===null||!Number.isFinite(n)?0:n}); const nextIncomeRows=['J','C'].flatMap(person=>suiviIncomeLines(person).map(row=>({person,amount:row.amount,date:row.date,fallbackDay:Number(String(row.date||'').slice(8,10))||undefined,name:row.income?.name,income:row.income,received:row.received}))); const nextExpenseRows=['J','C'].flatMap(person=>suiviDetailRows(SUIVI_BUDGET_GROUPS,person).map(row=>({person,amount:row.amount,date:row.date,fallbackDay:Number(String(row.date||'').slice(8,10))||undefined,name:row.name,paid:row.paid}))); card.querySelector('[data-suivi-opening-total]').textContent=eur(values.J+values.C); suiviDailyCurveMarkup(buildSuiviDailyCurve(monthKey,nextIncomeRows,nextExpenseRows,values),monthKey); };
+  const syncCurveToSavedBalances = () => { const today = typeof dateInputToday === 'function' ? dateInputToday() : '', stored = typeof latestRealBalanceOnOrBefore === 'function' ? {J:latestRealBalanceOnOrBefore('J', today), C:latestRealBalanceOnOrBefore('C', today)} : {}; for (const person of ['J','C']) { const field = card.querySelector(`[data-suivi-opening="${person}"]`); if (field) field.value = String(stored[person] ? stored[person].value : Number(data.openingBalances?.[person]) || 0); } };
+  renderHistory();
   const inputs = card.querySelectorAll('[data-suivi-opening]');
-  inputs.forEach(input => { input.value = opening[input.dataset.suiviOpening]; input.addEventListener('input', () => {
+  inputs.forEach(input => { input.value = String(opening[input.dataset.suiviOpening] ?? 0); input.addEventListener('input', () => {
    const values = {};
-   card.querySelectorAll('[data-suivi-opening]').forEach(field => { values[field.dataset.suiviOpening] = Number(field.value) || 0; });
+   card.querySelectorAll('[data-suivi-opening]').forEach(field => { const parsed = typeof parseSignedBalance === 'function' ? parseSignedBalance(field.value) : Number(field.value); values[field.dataset.suiviOpening] = parsed === null || !Number.isFinite(parsed) ? 0 : parsed; });
+   const entered = typeof parseSignedBalance === 'function' ? parseSignedBalance(input.value) : Number(input.value);
+   const parsedValues = {}; card.querySelectorAll('[data-suivi-opening]').forEach(field=>{const n=typeof parseSignedBalance==='function'?parseSignedBalance(field.value):Number(field.value);parsedValues[field.dataset.suiviOpening]=n===null||!Number.isFinite(n)?0:n});
+   const today = typeof dateInputToday === 'function' ? dateInputToday() : '';
+   if (entered !== null && Number.isFinite(entered) && today && today.slice(0,7) === monthKey && typeof saveRealBalanceAnchor === 'function') { saveRealBalanceAnchor(today, input.dataset.suiviOpening, entered); if (typeof save === 'function') save(); renderHistory(); }
    card.querySelector('[data-suivi-opening-total]').textContent = eur(values.J + values.C);
    const nextIncomeRows = ['J','C'].flatMap(person => suiviIncomeLines(person).map(row => ({person, amount:row.amount, date:row.date, fallbackDay:Number(String(row.date||'').slice(8,10))||undefined, name:row.income?.name, income:row.income, received:row.received})));
    const nextExpenseRows = ['J','C'].flatMap(person => suiviDetailRows(SUIVI_BUDGET_GROUPS, person).map(row => ({person, amount:row.amount, date:row.date, fallbackDay:Number(String(row.date||'').slice(8,10))||undefined, name:row.name, paid:row.paid})));
-   suiviDailyCurveMarkup(buildSuiviDailyCurve(monthKey, nextIncomeRows, nextExpenseRows, values), monthKey);
+   suiviDailyCurveMarkup(buildSuiviDailyCurve(monthKey, nextIncomeRows, nextExpenseRows, parsedValues), monthKey);
   }); });
   card.querySelector('[data-suivi-opening-total]').textContent = eur(opening.J + opening.C);
   suiviDailyCurveMarkup(buildSuiviDailyCurve(monthKey, incomeRows, expenseRows, opening), monthKey);
+  card.querySelectorAll('[data-balance-sign]').forEach(button => button.addEventListener('click', () => { const field = card.querySelector(`[data-suivi-opening="${button.dataset.balanceSign}"]`); if (!field) return; const value = field.value.trim().replace(/[−﹣－]/g, '-'); field.value = value.startsWith('-') ? value.slice(1) : `-${value}`; field.focus(); field.dispatchEvent(new Event('input', {bubbles:true})); }));
+  card.addEventListener('click', event => {
+   const saveButton = event.target.closest('[data-save-real-balance]');
+   if (saveButton) { const row = saveButton.closest('[data-real-balance-row]'), oldDate = row?.dataset.date, person = row?.dataset.person, nextDate = row?.querySelector('[data-real-balance-date]')?.value, value = typeof parseSignedBalance === 'function' ? parseSignedBalance(row?.querySelector('[data-real-balance-amount]')?.value) : Number(row?.querySelector('[data-real-balance-amount]')?.value); if (!row || !validDateKey(nextDate) || value === null || !Number.isFinite(value)) { if (typeof toast === 'function') toast('Saisissez une date et un montant valides'); return; } if (!editRealBalanceAnchor(oldDate, person, nextDate, value)) { if (typeof toast === 'function') toast('Impossible de modifier ce solde'); return; } save(); renderHistory(); syncCurveToSavedBalances(); refreshCurve(); if(typeof toast==='function')toast('Solde modifié'); }
+   const deleteButton = event.target.closest('[data-delete-real-balance]');
+   if (deleteButton) { const row=deleteButton.closest('[data-real-balance-row]'); if (!row || !confirm(`Supprimer le solde ${row.dataset.person==='J'?'de Julien':'de Carla'} du ${row.dataset.date} ?`)) return; if (!deleteRealBalanceAnchor(row.dataset.date,row.dataset.person)) { if(typeof toast==='function')toast('Impossible de supprimer ce solde'); return; } save(); renderHistory(); syncCurveToSavedBalances(); refreshCurve(); if(typeof toast==='function')toast('Solde supprimé'); }
+  });
  } catch (error) {
   console.error('Courbe journalière du Suivi :', error);
   const root = card.querySelector('[data-suivi-monthly-curve]');
@@ -310,7 +345,7 @@ function mountSuiviMonthlyCurve() {
  }
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = {buildSuiviDailyCurve, suiviCurveOperations, suiviCurveOperationStatusClass, suiviCurveOperationMatchesDate, suiviCurveVisibleOperations, suiviCurveListMode, suiviCurveSetListMode, suiviCurveForecastDate, suiviDailyCurveDay, suiviCurveNearestPoint, suiviCurveFutureStartDay, suiviCurveDefaultDay, suiviCurveSeriesKeys, suiviCurveNoteText, suiviCurveOpeningBalances, suiviCurveOperationsMarkup, suiviCurveFormatOperationAmount};
+if (typeof module !== 'undefined' && module.exports) module.exports = {suiviCurveEnteredBalanceDays, buildSuiviDailyCurve, suiviCurveOperations, suiviCurveOperationStatusClass, suiviCurveOperationMatchesDate, suiviCurveVisibleOperations, suiviCurveListMode, suiviCurveSetListMode, suiviCurveForecastDate, suiviDailyCurveDay, suiviCurveNearestPoint, suiviCurveFutureStartDay, suiviCurveDefaultDay, suiviCurveSeriesKeys, suiviCurveNoteText, suiviCurveOpeningBalances, suiviCurveOperationsMarkup, suiviCurveFormatOperationAmount};
 if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
  const view = document.getElementById('view');
  if (view) {

@@ -141,3 +141,11 @@ body{overflow-y:visible}
  .modalback:has(.chart-ledger-dialog) .chart-ledger-actions{padding:4px 2px 8px}
  .modalback:has(.chart-ledger-dialog) .chart-ledger-add-reimbursement{display:flex;align-items:center;justify-content:center;width:100%;min-width:0;min-height:44px;padding:8px 10px;font-size:14px;line-height:1.25;white-space:normal;text-align:center}
 }
+
+/* Signed balance entry with a touch-friendly explicit sign control. */
+.tracking-mobile .balance-input-row{display:flex;align-items:stretch;gap:6px;min-width:0}
+.tracking-mobile .balance-input-row input{flex:1 1 auto;min-width:0}
+.tracking-mobile .balance-sign-toggle{flex:0 0 auto;min-width:42px;padding:7px 8px;font-size:13px;font-weight:800}
+.account-fields .balance-input-row{display:flex;align-items:stretch;gap:6px;min-width:0}
+.account-fields .balance-input-row input{flex:1 1 auto;min-width:0}
+.account-fields .balance-sign-toggle{flex:0 0 auto;min-width:42px;padding:7px 8px;font-size:13px;font-weight:800}
