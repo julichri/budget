@@ -1,0 +1,14 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '..');
+const constants = fs.readFileSync(path.join(root, 'js/core/constants.js'), 'utf8');
+const tabsMatch = constants.match(/const TABS=\[(.*?)\];/s);
+assert(tabsMatch, 'TABS definition exists');
+const tabs = [...tabsMatch[1].matchAll(/\['([^']+)','([^']*)','([^']+)'\]/g)].map(([, id, icon, label]) => ({ id, icon, label }));
+assert(tabs.length > 0, 'TABS contains entries');
+const icons = tabs.map(tab => tab.icon);
+assert.equal(new Set(icons).size, icons.length, 'every tab icon must be unique');
+assert.equal(tabs.find(tab => tab.id === 'home')?.icon, '⌂', 'Accueil keeps its house icon');
+assert.equal(tabs.find(tab => tab.id === 'housing')?.icon, '⚿', 'Logement uses the key icon');
+console.log('tab icon uniqueness tests passed');

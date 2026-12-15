@@ -7,7 +7,7 @@ const constants = fs.readFileSync(path.join(root, 'js/core/constants.js'), 'utf8
 const render = fs.readFileSync(path.join(root, 'js/views/render.js'), 'utf8');
 const ids = [...constants.matchAll(/\['(home|suivi|income|expenses|reimbursements|housing|settings)'/g)].map(match => match[1]);
 assert.deepEqual(ids, ['home', 'suivi', 'income', 'expenses', 'reimbursements', 'housing', 'settings']);
-assert.match(constants, /\['housing','⌂','Logement'\]/);
+assert.match(constants, /\['housing','⚿','Logement'\]/);
 assert.match(render, /TABS\.map\(\(\[id,ico,name\]\)/);
 assert.match(render, /tab==='housing'\?housingView\(\)/);
 const elements = {

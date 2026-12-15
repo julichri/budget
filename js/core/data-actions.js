@@ -58,9 +58,9 @@ function shiftExpenseMonthFields(expense,sourceMonth,targetMonth){
 function recurrenceOccurs(item,targetMonth,sourceMonth=''){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(targetMonth||''))return false;
  const [ty,tm]=targetMonth.split('-').map(Number);
- if(Array.isArray(item?.activeMonths)){
-  const months=item.activeMonths.map(Number).filter(m=>Number.isInteger(m)&&m>=1&&m<=12);
-  if(!months.includes(tm))return false;
+ const explicitMonths=Array.isArray(item?.activeMonths)?item.activeMonths.map(Number).filter(m=>Number.isInteger(m)&&m>=1&&m<=12):[];
+ if(explicitMonths.length){
+  if(!explicitMonths.includes(tm))return false;
  }else{
   // Compatibilité avec l'ancien couple périodicité/mois de départ.
   const frequency=Number(item?.recurrence)||0;
@@ -93,12 +93,13 @@ function makeRepository(sb,homeCode){
    const state=row?.data;
    for(const kind of ['expenses','incomes'])for(const item of state?.[kind]||[]){
     const id=String(item?.id??'');
-    if(!id||newestByKind[kind].has(id)||!recurrenceOccurs(item,month,row.month_key))continue;
-    newestByKind[kind].set(id,{item,sourceMonth:row.month_key});
+    if(!id||newestByKind[kind].has(id))continue;
+    newestByKind[kind].set(id,{item,sourceMonth:row.month_key,shouldGenerate:recurrenceOccurs(item,month,row.month_key)});
    }
   }
-  for(const kind of ['expenses','incomes'])for(const {item,sourceMonth} of newestByKind[kind].values()){
-   const copy=structuredClone(item);
+  for(const kind of ['expenses','incomes'])for(const {item,sourceMonth,shouldGenerate} of newestByKind[kind].values()){
+   if(!shouldGenerate)continue;
+   const copy=structuredClone(item);copy.recurrenceSourceId=String(item.recurrenceSourceId||item.id);
    if(kind==='expenses'){
     if(isHousingAdjustment(copy)||copy.autoHousingAdjustment||copy.autoAccountOperation||copy.accountOperation||copy.debtRepayment)continue;
     copy.paid=false;copy.paidMonths={[month]:false};copy.paidDates={};copy.dayOverrides={};copy.paidDatesJulien={};copy.paidDatesCarla={};copy.dayOverridesJulien={};copy.dayOverridesCarla={};copy.paidJulien=false;copy.paidCarla=false;copy.payments={};
@@ -113,6 +114,9 @@ function makeRepository(sb,homeCode){
   await saveState(created,month);
   return cleanMonthState(created);
  }
+ async function loadFutureSnapshots(fromMonth){
+  return check(db.from('budget_months').select('month_key,data').eq('home_code',home).gt('month_key',fromMonth).order('month_key',{ascending:true}));
+ }
  async function saveRealBalance(date,person,value){
   const personne=person==='J'?'julien':'carla';
   await check(db.from('soldes_reels').upsert([{home_code:home,personne,date_solde:date,montant:value}],{onConflict:'home_code,personne,date_solde'}));
@@ -124,7 +128,21 @@ function makeRepository(sb,homeCode){
   const income_receipts=Object.fromEntries((state.incomes||[]).filter(i=>!i.autoHousingAdjustment&&i.name!=='Ajustement frais logement').map(i=>[String(i.id),{received:!!i.receivedMonths?.[month],date:i.receivedDates?.[month]||null,day:i.dayOverrides?.[month]??null}]));
   await check(db.from('budget_months').upsert([{home_code:home,month_key:month,month,data:structuredClone(state),state_meta:meta,income_receipts}],{onConflict:'home_code,month_key'}));
  }
- return {loadState,saveState,saveRealBalance};
+ return {loadState,saveState,saveRealBalance,loadFutureSnapshots};
+}
+function recurringIdentity(item){return String(item?.recurrenceSourceId||item?.id||'')}
+function recurringItemPaid(item,kind,month){if(kind==='income')return autoIncomeReceived(item,month)||!!item.receivedMonths?.[month];return !!(item.paidMonths?.[month]??item.paid)||!!item.paidJulien||!!item.paidCarla||isPaid(item,month)}
+async function propagateRecurringItem(kind,sourceItem,sourceMonth,{deleteItem=false,removeFuture=false}={}){
+ const collection=kind==='income'?'incomes':'expenses',id=recurringIdentity(sourceItem);if(!id)return;
+ await saveQueue.catch(()=>{});
+ let targets=[];
+ if(testMode){for(const [month,state] of testMonthData)if(month>sourceMonth)targets.push({month,state:structuredClone(state),test:true})}
+ else if(repository){targets=(await repository.loadFutureSnapshots(sourceMonth)||[]).map(row=>({month:row.month_key,state:cleanMonthState(row.data),test:false}))}
+ const reserved=new Set(['id','recurrenceSourceId','paid','paidMonths','paidDates','paidDate','dayOverrides','paidJulien','paidCarla','paidDatesJulien','paidDatesCarla','dayOverridesJulien','dayOverridesCarla','payments','receivedMonths','receivedDates','amountEstimated']);
+ for(const target of targets){let state=target.state;state[collection]=Array.isArray(state[collection])?state[collection]:[];let index=state[collection].findIndex(item=>recurringIdentity(item)===id||String(item?.id||'')===id);if(index<0)continue;let occurrence=state[collection][index];if(recurringItemPaid(occurrence,kind,target.month))continue;
+  if(deleteItem||removeFuture){state[collection].splice(index,1)}else{const next={...occurrence};for(const key of new Set([...Object.keys(next),...Object.keys(sourceItem)])){if(reserved.has(key))continue;if(Object.prototype.hasOwnProperty.call(sourceItem,key))next[key]=structuredClone(sourceItem[key]);else delete next[key]}next.id=occurrence.id;next.recurrenceSourceId=id;state[collection][index]=next}
+  if(target.test)testMonthData.set(target.month,cleanMonthState(state));else await repository.saveState(cleanMonthState(state),target.month);
+ }
 }
 function validDay(x){let n=Number(x);return Number.isInteger(n)&&n>=1&&n<=31?n:null}
 async function connectSupabase(){

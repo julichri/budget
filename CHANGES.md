@@ -106,3 +106,23 @@ No backend migration is required.
 - Les cartes par personne détaillent revenus totaux, déjà reçus et à recevoir, dépenses totales, déjà payées et restant à payer, ainsi que le solde signé avec couleur positive/négative. Les montants totaux restent cliquables pour le détail.
 - Conservés les autres contenus existants de l’Accueil; aucun sélecteur de personne, carte Dette partenaire / Remboursement ni Date d’effet n’est réintroduit.
 - Test ajouté/étendu pour vérifier l’équation du solde Julien, Carla et foyer, notamment avec revenus déjà reçus et dépenses déjà payées. Cache PWA incrémenté à `a-deux-budget-reorganise-v72`.
+
+## Récurrence à l’édition (v77)
+
+- Les récurrences historiques (champs `recurrence`/`recurrenceStart`) combinées à `activeMonths: []` étaient masquées comme « Aucune récurrence » dans les formulaires d’édition; le modal ne reprenait aucun mois et l’enregistrement pouvait effacer l’ancien rythme. Même les mois calculés par l’ancien rendu ne représentaient pas la cadence réelle lorsque l’intervalle traversait l’année.
+- Le formulaire restitue maintenant fréquence, mois de départ et fin, pré-remplit la sélection mensuelle dans le modal et conserve les données historiques si les mois ne sont pas touchés. Une sélection modifiée est enregistrée au format courant (`activeMonths`). La génération et l’affichage des anciens rythmes sont corrigés sans changer le format existant.
+- Test de régression : affichage édition, valeurs modales cochées, conservation à l’enregistrement, conversion après changement et génération sur changement d’année/date de fin. Cache PWA incrémenté de `v76` à `v77`.
+- Comparaison v3–v8 : code modal et génération identiques; régression introduite dans la version antérieure à v3 qui est conservée dans tous ces archives, pas par la règle 50/30/20, le réordonnancement des onglets ni la refonte Accueil.
+
+## Historique compact et commandes de récurrence (v78)
+
+- Suivi : l’historique des soldes saisis est maintenant regroupé par date décroissante, avec les personnes affichées en lignes compactes (Julien bleu, Carla rose). La date et le montant ne sont modifiables qu’après activation du crayon; Valider/Annuler et Supprimer (avec confirmation) apparaissent dans ce mode. Les fonctions de sauvegarde et le modèle de données existants sont conservés.
+- Dépenses : chaque dépense reprend la même synthèse de récurrence que Revenus, y compris l’affichage des règles historiques avec `activeMonths` vide.
+- Modales de récurrence Revenus/Dépenses : le bouton « Supprimer la récurrence », uniquement lorsque la règle existe, supprime cadence et date de fin après confirmation; les mois déjà générés restent inchangés.
+- Tests Suivi et récurrence étendus; cache du service worker incrémenté de v77 à v78.
+
+## v11 · propagation et navigation mobile
+- Les entêtes sticky de date/total et le bouton flottant restent dégagés de la navigation fixe et de la zone de sécurité mobile.
+- Les modifications des dépenses et revenus récurrents se propagent aux occurrences futures non réglées, reçues/payées, sans modifier les mois passés; la suppression de la récurrence retire les occurrences futures non réglées. Les occurrences payées/reçues restent conservées.
+- Les suppressions directes d’une dépense ou d’un revenu récurrent gardent une confirmation et suppriment aussi les occurrences futures non réglées.
+- Identité partagée des occurrences via `recurrenceSourceId`; cache du service worker incrémenté.

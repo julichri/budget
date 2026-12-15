@@ -1,0 +1,16 @@
+/* Bottom controls use the measured navigation height; safe-area is added once. */
+:root{--bottom-nav-height:76px;--nav-clearance:calc(var(--bottom-nav-height) + var(--safe-b));--sticky-datebar-height:48px}
+.expense-list{padding-bottom:calc(var(--nav-clearance) + var(--sticky-datebar-height) + 24px)}
+.expense-list>.expense-group>.breakdown-group-head{position:-webkit-sticky;position:sticky;top:auto;bottom:calc(var(--nav-clearance) + 8px);z-index:4}
+.nav{z-index:10}
+.fab{z-index:11;bottom:calc(var(--nav-clearance) + 14px)}
+body:has(.expense-list>.expense-group>.breakdown-group-head) .fab{bottom:calc(var(--nav-clearance) + var(--sticky-datebar-height) + 14px)}
+body:has(#testDateBar[style*="display: flex"]) .expense-list>.expense-group>.breakdown-group-head{top:auto}
+
+/* Théoretical day values in list rows are informational; edits stay in forms. */
+.theoretical-day{min-width:38px;min-height:28px;color:var(--muted);font-size:11px;font-weight:750;white-space:nowrap}
+.theoretical-day-value{display:inline-flex;align-items:center;justify-content:center;min-width:34px;min-height:27px;padding:4px 7px;border-radius:20px;background:#202b28;color:#c5d0ca}
+.expense-payment-line .payment-edit-icon,.expense-payment-line .payment-delete{box-sizing:border-box;flex:0 0 28px;width:28px;height:36px;margin:0;padding:0;border:1px solid #496153;border-radius:8px;background:#101915;color:var(--muted);font-size:15px;line-height:1;opacity:.82}
+.expense-payment-line .payment-edit-icon:hover,.expense-payment-line .payment-edit-icon:focus-visible,.expense-payment-line .payment-delete:hover,.expense-payment-line .payment-delete:focus-visible{border-color:#b7f36a88;background:#203527;color:var(--lime);opacity:1;outline:1px solid #b7f36a44;outline-offset:1px}
+.expense-chips>span.expense-recurrence-pill{cursor:pointer;touch-action:manipulation;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.expense-chips>span.expense-recurrence-pill:hover,.expense-chips>span.expense-recurrence-pill:focus-visible{border-color:#b7f36a88;background:#203527;color:#d6f6ad;outline:none}

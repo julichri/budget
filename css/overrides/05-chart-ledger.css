@@ -11,7 +11,7 @@
 .modal.account-month-table-dialog>.account-month-table-wrap{flex:1 1 auto;min-height:0;overflow:hidden;}
 .modal.account-month-table-dialog .account-month-table-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow:auto;}
 .expense-single-line.paid,.expense-part-line.paid{opacity:.62;}
-.expense-single-line.paid .expense-payment-day>span,.expense-part-line.paid .expense-payment-day>span{color:var(--lime);}
+.expense-single-line.paid .expense-payment-day>span:first-child,.expense-part-line.paid .expense-payment-day>span:first-child{color:var(--lime);}
 .expense-payment-day,.income-paid-day{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px;font-weight:700;white-space:nowrap;}
 .expense-payment-day input,.income-paid-day input{box-sizing:border-box;width:48px;height:36px;padding:4px;border:1px solid #496153;border-radius:9px;background:#101915;color:var(--text);font-family:inherit;font-size:14px;font-weight:700;line-height:1.2;text-align:center;font-variant-numeric:tabular-nums;}
 .expense-payment-day input:focus,.income-paid-day input:focus{outline:2px solid var(--lime);outline-offset:1px;}

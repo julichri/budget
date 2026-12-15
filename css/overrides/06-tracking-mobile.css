@@ -149,3 +149,8 @@ body{overflow-y:visible}
 .account-fields .balance-input-row{display:flex;align-items:stretch;gap:6px;min-width:0}
 .account-fields .balance-input-row input{flex:1 1 auto;min-width:0}
 .account-fields .balance-sign-toggle{flex:0 0 auto;min-width:42px;padding:7px 8px;font-size:13px;font-weight:800}
+
+/* Keep sticky date/total headers and the add control clear of the fixed bottom navigation (including iOS safe area). */
+.chart-ledger-group-head,.expense-list>.expense-group>.breakdown-group-head{z-index:10}
+.nav{z-index:5}
+.fab{z-index:9}

@@ -12,7 +12,7 @@ assert.equal(context.editRealBalanceAnchor('2026-12-12','C','2026-12-14',-8.25),
 assert.equal(context.data.realBalances['2026-12-12'].C,undefined);assert.equal(context.data.realBalances['2026-12-14'].C,-8.25);
 assert.equal(context.latestRealBalanceOnOrBefore('C').value,-8.25);
 assert.equal(context.deleteRealBalanceAnchor('2026-12-14','C'),true);assert.equal(context.latestRealBalanceOnOrBefore('C'),null);
-assert.match(curve,/Historique des soldes saisis/);assert.match(curve,/data-save-real-balance/);assert.match(curve,/data-delete-real-balance/);assert.match(curve,/buildSuiviDailyCurve\(monthKey,nextIncomeRows,nextExpenseRows,values\)/,'curve recalculates after a history change');
+assert.match(curve,/Historique des soldes saisis/);assert.match(curve,/data-save-real-balance/);assert.match(curve,/data-delete-real-balance/);assert.match(curve,/data-edit-real-balance/,'history edit is opened on demand');assert.match(curve,/data-cancel-real-balance/,'history editor can be cancelled');assert.match(curve,/suivi-balance-history-day-rows/,'entries are grouped under date headers');assert.match(curve,/b\.localeCompare\(a\)/,'date groups are newest-first');assert.match(curve,/buildSuiviDailyCurve\(monthKey,nextIncomeRows,nextExpenseRows,values\)/,'curve recalculates after a history change');
 const buildStart=curve.indexOf('function suiviCurveEnteredBalanceDays('),buildEnd=curve.indexOf('\n// Maps an SVG',buildStart),build=curve.slice(buildStart,buildEnd);
 const curveContext=vm.createContext({data:{realBalances:{'2026-12-12':{J:80,C:40},'2026-12-14':{J:100,C:55}}},dateInputToday:()=> '2026-12-14'});vm.runInContext(build,curveContext);
 const model=curveContext.buildSuiviDailyCurve('2026-12',[],[],{J:999,C:999},new Date(2026,11,14));
