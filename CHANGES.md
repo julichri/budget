@@ -1,3 +1,19 @@
+# Changements — réorganisation 12.7
+
+- Mise en forme des scripts de calcul, compte, modales et rendu, en préservant les littéraux de gabarit; les fonctions de rendu sont maintenant réparties par écran et helpers partagés, en scripts classiques dans leur ordre de dépendance. `render.js` est conservé comme source de compatibilité pour les tests consommateurs et outils existants.
+- Consolidation des feuilles de style historiques dans `css/base.css`, dans l’ordre de cascade initial; suppression des fichiers CSS fragmentés.
+- Clarification des noms des scripts de compatibilité du badge d’hébergement et des réglages du QR de partage.
+- Ajout de `package.json` et du lanceur de tests Node `tests/run.cjs`; la suite reste sans dépendance. Service worker actualisé et script Cloudflare dédupliqué.
+- `data-actions.js` demeure groupé: le découpage par domaine n’a pas été entrepris afin de ne pas modifier les effets de chargement et l’ordre des fonctions sans couverture dédiée.
+
+# Changements — réorganisation 12.7
+
+- Mise en forme des scripts de calcul, compte, modales et rendu, en préservant les littéraux de gabarit; les fonctions de rendu sont maintenant réparties par écran et helpers partagés, en scripts classiques dans leur ordre de dépendance. `render.js` est conservé comme source de compatibilité pour les tests consommateurs et outils existants.
+- Consolidation des feuilles de style historiques dans `css/base.css`, dans l’ordre de cascade initial; suppression des fichiers CSS fragmentés.
+- Clarification des noms des scripts de compatibilité du badge d’hébergement et des réglages du QR de partage.
+- Ajout de `package.json` et du lanceur de tests Node `tests/run.cjs`; la suite reste sans dépendance. Service worker actualisé et script Cloudflare dédupliqué.
+- `data-actions.js` demeure groupé: le découpage par domaine n’a pas été entrepris afin de ne pas modifier les effets de chargement et l’ordre des fonctions sans couverture dédiée.
+
 ## Accueil v5 · règle 50/30/20
 
 - Synthèse du foyer rendue plus compacte, en conservant le solde de fin de mois, les revenus et les dépenses.
@@ -126,3 +142,24 @@ No backend migration is required.
 - Les modifications des dépenses et revenus récurrents se propagent aux occurrences futures non réglées, reçues/payées, sans modifier les mois passés; la suppression de la récurrence retire les occurrences futures non réglées. Les occurrences payées/reçues restent conservées.
 - Les suppressions directes d’une dépense ou d’un revenu récurrent gardent une confirmation et suppriment aussi les occurrences futures non réglées.
 - Identité partagée des occurrences via `recurrenceSourceId`; cache du service worker incrémenté.
+
+## 12.7.x — Solde du jour du Suivi
+- Les champs « Solde aujourd’hui » de la simulation Suivi sont reconstruits depuis le dernier solde réel individuel enregistré, en rejouant uniquement les revenus reçus et dépenses payées/comptabilisées de cette personne entre la date du solde et aujourd’hui.
+- Convention d’ancrage : les flux datés le jour du solde sont exclus (le solde réel saisi représente déjà le solde constaté ce jour-là) ; les dates strictement postérieures sont incluses. Les lignes construites par les helpers Suivi existants préservent la ventilation partagée et les dates de paiement.
+- Une saisie manuelle reste prioritaire ; le bouton +/− continue de modifier le champ via son événement de saisie.
+- Ajout d’un test de régression du recalage par personne, incluant flux de date d’ancrage, flux futurs et opérations non payées.
+
+## Suivi · dates d’affichage et ordre chronologique (v83)
+
+- Les dépenses « chacun sa part » affichent, tant qu’une part reste impayée, la plus ancienne date prévisionnelle des parts impayées; lorsque les deux parts sont payées, elles reprennent la date payée la plus tardive.
+- Pour une dépense individuelle à paiements multiples encore partiellement impayée, la ligne est placée à `max(date prévisionnelle, demain)` si le solde actuel de la personne propriétaire (ou du payeur par défaut) est positif. Le solde est celui reconstitué à date dans la projection des comptes Suivi. Lorsque ce solde est nul/négatif — ou qu’il ne reste rien à payer — la date affichée est la dernière date de paiement connue. Une date prévisionnelle absente aboutit à demain pour une dépense non réglée.
+- Interprétation explicite de « J+1 » : demain au calendrier (et non le jour suivant dans le même mois), donc le 1er du mois suivant au dernier jour du mois. La date prévisionnelle d’un paiement multiple est reportée à demain si elle est passée; une date future reste inchangée.
+- Le tri des lignes comparait déjà les dates ISO complètes, mais le rendu des groupes suivait uniquement l’ordre reçu et n’imposait pas lui-même l’ordre chronologique. À l’approche d’un changement de mois, les libellés compacts (« Le 1 ») pouvaient ainsi sembler mal placés. Le rendu des groupes trie maintenant explicitement leur clé date complète; les totaux restent calculés sur les lignes du groupe.
+- Ajout de tests de régression pour les paiements partagés, paiements multiples, absence de date, passage de mois, ordre des groupes et totaux. Cache du service worker incrémenté à v83.
+
+
+## Ordre strict des groupes Jour de prélèvement (v83)
+
+- Cause constatée : le rendu des groupes reprenait l’ordre des lignes en entrée et ne garantissait pas à lui seul un ordre chronologique, bien que le tri des lignes utilise déjà les dates ISO complètes. La liste Dépenses correspond au mois sélectionné (mois affiché en en-tête), mais une échéance effective « demain » au dernier jour du mois peut tomber le 1er du mois suivant; l’ordre est donc celui des dates complètes, pas celui du seul numéro du jour.
+- Le rendu des groupes Jour de prélèvement regroupe par clé date complète (`YYYY-MM-DD`) puis trie explicitement les groupes par cette clé. Deux dates ayant le même numéro de jour (p. ex. 1er décembre et 1er janvier) demeurent distinctes; les dépenses sans date valide restent à la fin. Le tri préalable des lignes continue de suivre les dates effectives.
+- Test de régression ajouté pour fournir des lignes désordonnées, vérifier les clés complètes et l’ordre chronologique, y compris deux « Le 1 » autour du passage de mois. Cache du service worker conservé à v83.

@@ -82,7 +82,7 @@ console.log('recurrence edit regression tests passed');
 
 // Sticky daily headers and the floating action must remain above the fixed navigation.
 const css = fs.readFileSync(path.join(root, 'css/base.css'), 'utf8');
-const mobileCss = fs.readFileSync(path.join(root, 'css/overrides/06-tracking-mobile.css'), 'utf8');
-assert.match(css, /--nav-clearance:calc\(76px \+ var\(--safe-b\)\)/);
-assert.match(css, /bottom:calc\(var\(--nav-clearance\) \+ 14px\)/);
+const mobileCss = fs.readFileSync(path.join(root, 'css/base.css'), 'utf8');
+assert.match(css, /--nav-clearance\s*:\s*calc\(var\(--bottom-nav-height\) \+ var\(--safe-b\)\)/, 'merged base stylesheet defines navigation clearance');
+assert.match(css, /bottom\s*:\s*calc\(var\(--nav-clearance\) \+ 14px\)/, 'merged base stylesheet offsets the floating button');
 assert.match(mobileCss, /chart-ledger-group-head,\.expense-list>\.expense-group>\.breakdown-group-head\{z-index:10\}/);

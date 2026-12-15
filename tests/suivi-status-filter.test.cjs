@@ -20,7 +20,7 @@ assert(modal.includes('suivi-detail-total'), 'Totals remain independently render
 assert(modal.includes('const sortedRows=suiviSortByTitle(rows)'), 'Suivi expense lines are sorted alphabetically');
 assert(modal.includes('combined=suiviSortByTitle([...sortedRows,...debtRows.map'), 'normal and orange lines use one alphabetical list');
 assert(modal.includes("root.querySelectorAll('[data-suivi-status]')"), 'status filters hide/show rows without changing sort order');
-const suiviCss = fs.readFileSync(path.join(__dirname, '../css/overrides/08-suivi.css'), 'utf8');
+const suiviCss = fs.readFileSync(path.join(__dirname, '../css/base.css'), 'utf8');
 for (const [status, color] of [['paid', '#193c2a'], ['unpaid', '#45251f'], ['all', '#38bdf8']]) {
   assert(suiviCss.includes(`.person-segment.selected.${status}`), `${status} active filter has a dedicated visual style`);
   assert(suiviCss.includes(color), `${status} active filter color is present`);

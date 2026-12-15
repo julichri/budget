@@ -1,0 +1,8 @@
+{
+  "name": "a-deux-budget",
+  "version": "12.7.0",
+  "private": true,
+  "scripts": {
+    "test": "node tests/run.cjs"
+  }
+}

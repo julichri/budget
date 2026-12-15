@@ -4,8 +4,10 @@ Application budget mobile statique (HTML/CSS/JavaScript classique) avec mode PWA
 
 ## Structure
 - `index.html` : interface, markup et chargement ordonné des scripts.
-- `css/base.css` et `css/overrides/` : styles extraits par contexte (test, suivi, synthèse, dépenses) et chargés dans l’ordre de cascade d’origine.
-- `js/app.js`, `js/ui-compat.js` : script principal et compatibilité UI, chargés comme scripts classiques.
+- `css/base.css` : feuille de styles consolidée; les anciens styles de surcharge sont intégrés à la suite dans leur ordre de cascade historique.
+- `js/app.js`, `js/netlify-badge-compat.js` : script principal et compatibilité de masquage des badges Netlify, chargés comme scripts classiques.
+- `js/share-qr-settings.js` : génération du QR code de partage de la configuration.
+- `js/views/` : `shared-view-helpers.js` précède les scripts classiques par écran (`housing-view.js`, `home-view.js`, `expenses-view.js`, `suivi-view.js`, `income-view.js`, `tracking-view.js`, `settings-view.js`); modales et suivi mensuel sont partagés.
 - `assets/icons/` : icônes de l’application.
 - `manifest.json`, `sw.js` : installation PWA et cache hors ligne.
 - `docs/` : schéma SQL et instructions Supabase.
@@ -22,7 +24,7 @@ Le formulaire de création et de modification présente un unique menu **Mois de
 
 ## Tests
 
-Lancer les tests avec `for f in tests/*.cjs; do node "$f"; done` depuis ce dossier. Ils couvrent le transfert mensuel, le détail de dette au centime, le statut de paiement de la dette partenaire et les contrôles de statut du détail Suivi (y compris la couleur active), le jour indicatif des dépenses et le traitement des frais de logement et la réconciliation des sources de dette partenaire au centime.
+Lancer les 32 tests avec `npm test` (ou `node tests/run.cjs`) depuis ce dossier; le lanceur utilise uniquement Node.js, sans dépendance. Ils couvrent le transfert mensuel, le détail de dette au centime, le statut de paiement de la dette partenaire et les contrôles de statut du détail Suivi (y compris la couleur active), le jour indicatif des dépenses et le traitement des frais de logement et la réconciliation des sources de dette partenaire au centime.
 
 Dans le détail d’une catégorie ou du total du Suivi, les filtres **Payé**, **Non payé** et **Tout** ne masquent que les lignes; les totaux affichés (payé à date, prévu, reste et dette partenaire) restent inchangés pour garder leur périmètre global. Le filtre actif est repéré par une couleur : vert pour **Payé**, orange/rouge pour **Non payé** et bleu/menthe neutre pour **Tout**. Dans le formulaire de dépense, le jour indicatif des dépenses communes est affiché en lecture seule. Pour une dépense **Multiple**, le jour indicatif est le jour source + 1, plafonné au dernier jour du mois; le jour source existant est conservé lors de l’enregistrement.
 

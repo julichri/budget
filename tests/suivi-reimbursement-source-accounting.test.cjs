@@ -24,5 +24,5 @@ assert.equal(result.detailRows[0].reimbursed,50,'selected source is attributed t
 data.reimbursements[month][0].reimbursedMonths={[month]:false};data.reimbursements[month].pop();
 result=context.suiviPartnerDebtBreakdown(month);
 assert.equal(result.creditors.J.outstanding,50,'cancelled reimbursement restores the orange amount');
-assert(fs.readFileSync(path.join(root,'css/overrides/08-suivi.css'),'utf8').includes('.suivi-progress-segment.debt{background:#f97316}'),'outstanding advance indicator is orange');
+assert(fs.readFileSync(path.join(root,'css/base.css'),'utf8').includes('.suivi-progress-segment.debt{background:#f97316}'),'outstanding advance indicator is orange');
 console.log('suivi reimbursement source accounting tests passed');

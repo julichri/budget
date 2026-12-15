@@ -1,5 +1,19 @@
 'use strict';
 
+
+// Reconstitue le solde à aujourd’hui depuis le dernier ancrage réel. Les flux
+// du jour de l’ancrage sont exclus (le solde saisi est déjà constaté en fin de
+// journée, convention identique à rebaseBalanceSeries) ; seules les opérations
+// marquées reçues/payées, datées après l’ancrage et au plus tard aujourd’hui comptent.
+function suiviOpeningBalanceFromAnchor(person, anchor, today, incomeRows = [], expenseRows = []) {
+ if (!anchor || !/^\d{4}-\d{2}-\d{2}$/.test(anchor.date || '') || !Number.isFinite(Number(anchor.value))) return null;
+ let cents = Math.round(Number(anchor.value) * 100);
+ const within = date => /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) && date > anchor.date && date <= today;
+ for (const row of incomeRows || []) if (row.person === person && row.received === true && within(row.date)) cents += Math.round((Number(row.amount) || 0) * 100);
+ for (const row of expenseRows || []) if (row.person === person && row.paid === true && within(row.date)) cents -= Math.round((Number(row.amount) || 0) * 100);
+ return cents / 100;
+}
+
 function suiviCurveEnteredBalanceDays(realBalances, month) {
  const grouped = new Map();
  for (const [date, balances] of Object.entries(realBalances || {})) {
@@ -278,7 +292,7 @@ function suiviDailyCurveMarkup(model, k) {
  svg.addEventListener('pointermove',show); svg.addEventListener('pointerleave',hide); svg.addEventListener('pointercancel',hide); svg.addEventListener('touchend',hide,{passive:true}); svg.addEventListener('touchcancel',hide,{passive:true});
 }
 
-function suiviCurveOpeningBalances(k) {
+function suiviCurveOpeningBalances(k, incomeRows = [], expenseRows = []) {
  const key = `budgetSuiviCurveOpening:${k}`;
  const today = typeof dateInputToday === 'function' ? dateInputToday() : '';
  try {
@@ -286,7 +300,7 @@ function suiviCurveOpeningBalances(k) {
   const hasSaved = saved && Number.isFinite(Number(saved.J)) && Number.isFinite(Number(saved.C));
   if (today && typeof latestRealBalanceOnOrBefore === 'function') {
    const julien = latestRealBalanceOnOrBefore('J', today), carla = latestRealBalanceOnOrBefore('C', today);
-   if (julien || carla) return {J:julien ? julien.value : hasSaved ? Number(saved.J) : 0, C:carla ? carla.value : hasSaved ? Number(saved.C) : 0};
+   if (julien || carla) return {J:julien ? (suiviOpeningBalanceFromAnchor('J',julien,today,incomeRows,expenseRows) ?? julien.value) : hasSaved ? Number(saved.J) : 0, C:carla ? (suiviOpeningBalanceFromAnchor('C',carla,today,incomeRows,expenseRows) ?? carla.value) : hasSaved ? Number(saved.C) : 0};
   }
   if (hasSaved) return {J:Number(saved.J), C:Number(saved.C)};
  } catch (_) {}
@@ -309,7 +323,7 @@ function mountSuiviMonthlyCurve() {
   const incomeRows = ['J','C'].flatMap(person => suiviIncomeLines(person).map(row => ({person, amount:row.amount, date:row.date, fallbackDay:Number(String(row.date||'').slice(8,10))||undefined, name:row.income?.name, income:row.income, received:row.received})));
   const groups = SUIVI_BUDGET_GROUPS;
   const expenseRows = ['J','C'].flatMap(person => suiviDetailRows(groups, person).map(row => ({person, amount:row.amount, date:row.date, fallbackDay:Number(String(row.date||'').slice(8,10))||undefined, name:row.name, paid:row.paid})));
-  const opening = suiviCurveOpeningBalances(monthKey);
+  const opening = suiviCurveOpeningBalances(monthKey, incomeRows, expenseRows);
   const historyRoot = card.querySelector('[data-real-balance-history]');
   const historyMarkup = () => {
    const entries = typeof realBalanceHistory === 'function' ? realBalanceHistory() : [];
@@ -320,7 +334,7 @@ function mountSuiviMonthlyCurve() {
   };
   const renderHistory = () => { if (historyRoot) historyRoot.innerHTML = historyMarkup(); };
   const refreshCurve = () => { const values={}; card.querySelectorAll('[data-suivi-opening]').forEach(field=>{const n=typeof parseSignedBalance==='function'?parseSignedBalance(field.value):Number(field.value);values[field.dataset.suiviOpening]=n===null||!Number.isFinite(n)?0:n}); const nextIncomeRows=['J','C'].flatMap(person=>suiviIncomeLines(person).map(row=>({person,amount:row.amount,date:row.date,fallbackDay:Number(String(row.date||'').slice(8,10))||undefined,name:row.income?.name,income:row.income,received:row.received}))); const nextExpenseRows=['J','C'].flatMap(person=>suiviDetailRows(SUIVI_BUDGET_GROUPS,person).map(row=>({person,amount:row.amount,date:row.date,fallbackDay:Number(String(row.date||'').slice(8,10))||undefined,name:row.name,paid:row.paid}))); card.querySelector('[data-suivi-opening-total]').textContent=eur(values.J+values.C); suiviDailyCurveMarkup(buildSuiviDailyCurve(monthKey,nextIncomeRows,nextExpenseRows,values),monthKey); };
-  const syncCurveToSavedBalances = () => { const today = typeof dateInputToday === 'function' ? dateInputToday() : '', stored = typeof latestRealBalanceOnOrBefore === 'function' ? {J:latestRealBalanceOnOrBefore('J', today), C:latestRealBalanceOnOrBefore('C', today)} : {}; for (const person of ['J','C']) { const field = card.querySelector(`[data-suivi-opening="${person}"]`); if (field) field.value = String(stored[person] ? stored[person].value : Number(data.openingBalances?.[person]) || 0); } };
+  const syncCurveToSavedBalances = () => { const today = typeof dateInputToday === 'function' ? dateInputToday() : '', stored = typeof latestRealBalanceOnOrBefore === 'function' ? {J:latestRealBalanceOnOrBefore('J', today), C:latestRealBalanceOnOrBefore('C', today)} : {}, currentIncomeRows=['J','C'].flatMap(person=>suiviIncomeLines(person).map(row=>({person,amount:row.amount,date:row.date,received:row.received}))), currentExpenseRows=['J','C'].flatMap(person=>suiviDetailRows(SUIVI_BUDGET_GROUPS,person).map(row=>({person,amount:row.amount,date:row.date,paid:row.paid}))); for (const person of ['J','C']) { const field = card.querySelector(`[data-suivi-opening="${person}"]`); if (field) field.value = String(stored[person] ? (suiviOpeningBalanceFromAnchor(person,stored[person],today,currentIncomeRows,currentExpenseRows) ?? stored[person].value) : Number(data.openingBalances?.[person]) || 0); } };
   renderHistory();
   const inputs = card.querySelectorAll('[data-suivi-opening]');
   inputs.forEach(input => { input.value = String(opening[input.dataset.suiviOpening] ?? 0); input.addEventListener('input', () => {
@@ -355,7 +369,7 @@ function mountSuiviMonthlyCurve() {
  }
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = {suiviCurveEnteredBalanceDays, buildSuiviDailyCurve, suiviCurveOperations, suiviCurveOperationStatusClass, suiviCurveOperationMatchesDate, suiviCurveVisibleOperations, suiviCurveListMode, suiviCurveSetListMode, suiviCurveForecastDate, suiviDailyCurveDay, suiviCurveNearestPoint, suiviCurveFutureStartDay, suiviCurveDefaultDay, suiviCurveSeriesKeys, suiviCurveNoteText, suiviCurveOpeningBalances, suiviCurveOperationsMarkup, suiviCurveFormatOperationAmount};
+if (typeof module !== 'undefined' && module.exports) module.exports = {suiviOpeningBalanceFromAnchor, suiviCurveEnteredBalanceDays, buildSuiviDailyCurve, suiviCurveOperations, suiviCurveOperationStatusClass, suiviCurveOperationMatchesDate, suiviCurveVisibleOperations, suiviCurveListMode, suiviCurveSetListMode, suiviCurveForecastDate, suiviDailyCurveDay, suiviCurveNearestPoint, suiviCurveFutureStartDay, suiviCurveDefaultDay, suiviCurveSeriesKeys, suiviCurveNoteText, suiviCurveOpeningBalances, suiviCurveOperationsMarkup, suiviCurveFormatOperationAmount};
 if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
  const view = document.getElementById('view');
  if (view) {
