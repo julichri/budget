@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const render = fs.readFileSync(require.resolve('../js/views/render.js'), 'utf8');
 const start = render.indexOf('function expenseView()');
-const end = render.indexOf('\nfunction rulesView()', start);
+const end = render.indexOf('\nlet budgetRuleView=', start);
 assert(start >= 0 && end > start, 'expenseView() source is available');
 const operations = [
   { id: 'remaining-creditor', name: 'Opération compte · dette restante', autoAccountOperation: true, accountOperation: true, operationRole: 'remaining-creditor', amount: 20 },

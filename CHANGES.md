@@ -1,3 +1,10 @@
+## Accueil v5 · règle 50/30/20
+
+- Synthèse du foyer rendue plus compacte, en conservant le solde de fin de mois, les revenus et les dépenses.
+- La règle 50/30/20 est intégrée à l’Accueil et son onglet dédié est retiré. Le module propose les vues Foyer, Julien et Carla ; les trois catégories s’ouvrent pour présenter les éléments inclus.
+- En vue Foyer, les barres montrent le cumul coloré rose (Carla) et bleu (Julien), avec légende et détail par personne. Les vues individuelles emploient uniquement la couleur du membre.
+- Test dédié ajouté pour les vues, les montants attribués, les détails, les couleurs et la suppression de l’ancien onglet. Cache PWA incrémenté à `a-deux-budget-reorganise-v73`.
+
 # Changes
 
 ## Unified expense month selector
@@ -85,3 +92,17 @@ No backend migration is required.
 - Le montant jaune synthétique dans les modales de catégorie du Suivi ouvre maintenant une vue détaillée des dépenses avancées concernées : date, nom, montant complet, part partenaire, remboursement FIFO déjà imputé et solde restant. Le bouton est utilisable au clavier et identifiable visuellement comme cliquable.
 - Le détail reste explicatif : les totaux jaunes n’entrent pas dans les dépenses; `settlement()`, la carte Accueil et l’onglet Dépenses ne sont pas modifiés.
 - Test `suivi-partner-debt-unreimbursed.test.cjs` étendu pour vérifier le détail par dépense et sa réconciliation FIFO; cache du service worker incrémenté de v40 à v41.
+
+## Update · trésorerie restante et champ date d’effet
+- Suppression du champ « Date d’effet » de l’en-tête et du code d’initialisation associé; les règles CSS et l’identifiant de cache PWA ont été ajustés. Les calculs qui utilisent la notion de date effective pour la courbe de Suivi restent inchangés (nom local clarifié).
+- Ajout à l’Accueil d’un encadré donnant, pour Julien et Carla et pour le foyer, les revenus restant à recevoir, les dépenses restant à sortir et le solde prévisionnel du mois.
+- Revenus restants : montants des revenus actifs du mois non marqués reçus. Dépenses restantes : part de la personne (fonction `shares`) moins ses paiements enregistrés (fonction `ownPaid`), plafonnée à zéro. Calculs effectués au centime.
+- Les tests de l’ancien encadré de dette sur l’Accueil ont été remplacés par des assertions sur la nouvelle carte et un test de calcul avec revenus reçus/en attente et dépenses payées, à parts et multiples.
+
+## Accueil v4 · solde de fin de mois et nouvelle hiérarchie
+
+- Refonte de l’Accueil : synthèse foyer en tête, puis une carte Julien et une carte Carla côte à côte sur grand écran, empilées sur mobile.
+- Le solde de fin de mois (chaque personne et foyer) est calculé sur le total des revenus mensuels moins le total des dépenses mensuelles, sans dépendre des montants restant à recevoir/payer.
+- Les cartes par personne détaillent revenus totaux, déjà reçus et à recevoir, dépenses totales, déjà payées et restant à payer, ainsi que le solde signé avec couleur positive/négative. Les montants totaux restent cliquables pour le détail.
+- Conservés les autres contenus existants de l’Accueil; aucun sélecteur de personne, carte Dette partenaire / Remboursement ni Date d’effet n’est réintroduit.
+- Test ajouté/étendu pour vérifier l’équation du solde Julien, Carla et foyer, notamment avec revenus déjà reçus et dépenses déjà payées. Cache PWA incrémenté à `a-deux-budget-reorganise-v72`.

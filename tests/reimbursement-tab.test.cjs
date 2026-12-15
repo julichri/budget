@@ -7,6 +7,11 @@ const constants = fs.readFileSync(path.join(root, 'js/core/constants.js'), 'utf8
 const calculations = fs.readFileSync(path.join(root, 'js/core/expense-calculations.js'), 'utf8');
 const serviceWorker = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 assert.match(constants, /\['reimbursements','↔','Remboursements'\]/);
+const tabs = [...constants.matchAll(/\['(home|suivi|income|expenses|reimbursements|housing|settings)'/g)].map(match => match[1]);
+assert.deepEqual(tabs, ['home','suivi','income','expenses','reimbursements','housing','settings']);
+assert.match(render, /tab==='housing'\?housingView\(\)/);
+assert.match(render, /function housingView\(\)/);
+assert.match(render, /data-housing-edit=/);
 assert.match(render, /lines=settlementSourceLines\(monthKey,net<0\?-1:1,true\)/);
 assert.match(render, /due=\['C','J'\]\.flatMap\(debtor=>reimbursementDueItems\(debtor,monthKey,null,true\)\)/);
 assert.match(render, /function reimbursementLineLinked\(/);
@@ -22,10 +27,10 @@ assert(render.slice(render.indexOf('function suiviDetailModal('),render.indexOf(
 assert.match(render, /Annuler ce remboursement \? La dette des dépenses sélectionnées sera rétablie/);
 const home = render.slice(render.indexOf('function home(){'), render.indexOf('function pendingRows('));
 assert.doesNotMatch(home, /data-cancel-reimbursement|data-add-reimbursement/);
-assert.match(home, /data-goto="reimbursements"/);
+assert.doesNotMatch(home, /data-goto="reimbursements"|Dette partenaire|Remboursement|personSegments\(/, 'home keeps the removed cards and person selector off the page');
 assert.match(calculations, /function settlementSourceLines\(/);
 assert.match(calculations, /function reimbursementDueItems\(/);
-assert.match(serviceWorker, /a-deux-budget-reorganise-v70/);
+assert.match(serviceWorker, /a-deux-budget-reorganise-v75/);
 assert.doesNotMatch(render, /reimbursementSourceFilter|reimbursement-source-filter|Tous<\/option>|Non remboursés|Remboursés<\/option>/);
 assert.match(render, /reimbursement-history-details/);
 assert.match(render, /data-cancel-reimbursement/);

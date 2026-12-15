@@ -34,8 +34,11 @@ const lines=context.formatDrillLines(context.settlementSourceLines(month,1,true)
 assert.equal(lines.reduce((n,line)=>n+Math.round(line.retained*100),0),5300,'detail rows reconcile exactly to full-month card');
 assert.equal(lines.find(line=>line.name==='Ajustement logement').retained,3,'housing adjustment appears as housing cost in detail');
 assert.equal(lines.find(line=>line.name==='À payer').status,'À venir','unpaid source is labeled upcoming');
-assert(render.includes('settlement(monthKey,true)'), 'home card uses full-month settlement');
-assert(render.includes("const paidSettlement=settlement(),settled=settlement(monthKey,true)"), 'home breaks out paid and upcoming net amounts');
-assert(render.includes('dont déjà payé ${signedAmount(paidNet)} / à venir ${signedAmount(upcomingNet)}'), 'home card subtitle displays both breakdown amounts');
+const home = render.slice(render.indexOf('function home(){'), render.indexOf('function pendingRows('));
+assert.match(home, /homeRemainingTotals\(monthKey\)/, 'home uses monthly remaining cash-flow and full-total calculations');
+assert.match(home, /homeMonthlyCards\(summary,totals\)/, 'home presents per-person monthly income, expense, and balance cards');
+assert.match(home, /home-household-hero/, 'home begins with household balance hero');
+assert.doesNotMatch(home, /Dette partenaire|Remboursement|personSegments\(/, 'home does not restore removed debt/reimbursement cards or person selector');
+assert.match(render, /remainingIncome\[person\]\+=cents\(income\.amount\)/, 'remaining income excludes already-received sources');
 assert(render.includes('debt=settlement(k)'), 'Suivi breakdown continues to use default paid-only settlement');
 console.log('partner-debt-paid-upcoming tests passed');

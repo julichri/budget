@@ -47,14 +47,14 @@ function buildSuiviDailyCurve(k, incomeRows, expenseRows, openingBalances = {J:0
  const events = [];
  const add = (row, person, amount, paid, name) => {
   const key = person === 'C' || person === 'Carla' ? 'carla' : 'julien';
-  const effectiveDate = suiviCurveForecastDate(row.date, row.fallbackDay, k, paid, now);
-  const day = suiviDailyCurveDay(effectiveDate, k, row.fallbackDay);
+  const forecastDate = suiviCurveForecastDate(row.date, row.fallbackDay, k, paid, now);
+  const day = suiviDailyCurveDay(forecastDate, k, row.fallbackDay);
   const cents = Math.round((Number(amount) || 0) * 100);
   daily[key][day] += cents;
   if (!paid && cents) { upcoming[key][day] = true; upcoming.total[day] = true; }
   const normalizedPerson = key === 'carla' ? 'C' : 'J';
   const fallbackDate = `${k}-${String(day).padStart(2,'0')}`;
-  events.push({date:/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate || '') ? effectiveDate : fallbackDate,
+  events.push({date:/^\d{4}-\d{2}-\d{2}$/.test(forecastDate || '') ? forecastDate : fallbackDate,
    plotDay:day, person:normalizedPerson, name:String(name || 'Opération'), amount:cents / 100,
    paid:!!paid, status:paid?'Payé':'Prévu', order:events.length});
  };
